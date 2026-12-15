@@ -61,6 +61,8 @@ export interface DocumentContent {
   folder_name: string;
   page_count: number;
   chunk_count: number;
+  is_slide?: boolean;
+  has_pdf_file?: boolean;
   pages: DocumentPageItem[];
 }
 

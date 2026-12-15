@@ -114,6 +114,13 @@ export const TRANSLATIONS = {
     noTextAvailable: "No extracted text is available for this file. Try deleting and re-uploading it.",
     noMatchingPages: "No pages match your search.",
     allPages: "All pages",
+    slideView: "Slides",
+    textView: "Text",
+    slideLabel: (n: number, total: number) => `Slide ${n} of ${total}`,
+    slideDeckBadge: "PDF Slides",
+    extractedTextLabel: "Extracted slide text",
+    prevSlide: "Previous slide",
+    nextSlide: "Next slide",
     suggestions: [
       {
         title: "Summarize my PDF",
@@ -248,6 +255,13 @@ export const TRANSLATIONS = {
     noTextAvailable: "មិនមានអត្ថបទសម្រាប់ឯកសារនេះទេ។ សូមលុប ហើយផ្ទុកឡើងម្តងទៀត។",
     noMatchingPages: "រកមិនឃើញទំព័រដែលត្រូវនឹងការស្វែងរកទេ។",
     allPages: "គ្រប់ទំព័រ",
+    slideView: "ស្លាយ",
+    textView: "អត្ថបទ",
+    slideLabel: (n: number, total: number) => `ស្លាយ ${n} / ${total}`,
+    slideDeckBadge: "ស្លាយ PDF",
+    extractedTextLabel: "អត្ថបទដែលបានដកស្រង់ពីស្លាយ",
+    prevSlide: "ស្លាយមុន",
+    nextSlide: "ស្លាយបន្ទាប់",
     suggestions: [
       {
         title: "សង្ខេបឯកសារ PDF",

@@ -86,6 +86,9 @@ export const api = {
   getDocumentContent: (docId: number) =>
     request<DocumentContent>(`/api/documents/${docId}/content`),
 
+  getDocumentPageImageUrl: (docId: number, pageNumber: number) =>
+    `${API_BASE}/api/documents/${docId}/pages/${pageNumber}/image`,
+
   uploadDocument: (file: File, folderName = "") => {
     const form = new FormData();
     form.append("file", file);
