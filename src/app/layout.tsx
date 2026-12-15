@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
-import { Kantumruy_Pro } from "next/font/google";
+import { Noto_Sans_Khmer, Plus_Jakarta_Sans } from "next/font/google";
 import { AppSettingsProvider } from "@/context/AppSettingsContext";
 import "./globals.css";
 
-const kantumruyPro = Kantumruy_Pro({
-  subsets: ["khmer", "latin"],
+// Gemini-style typography: clean geometric sans (English) + Google's Noto Sans Khmer (Khmer)
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-kantumruy",
+  variable: "--font-gemini-en",
+  display: "swap",
+});
+
+const notoSansKhmer = Noto_Sans_Khmer({
+  subsets: ["khmer"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-gemini-km",
   display: "swap",
 });
 
@@ -21,7 +29,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${kantumruyPro.variable} dark`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${plusJakartaSans.variable} ${notoSansKhmer.variable} dark`}
+      suppressHydrationWarning
+    >
       <body className="antialiased">
         <AppSettingsProvider>{children}</AppSettingsProvider>
       </body>

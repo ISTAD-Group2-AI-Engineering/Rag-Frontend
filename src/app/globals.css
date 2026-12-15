@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-kantumruy), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: var(--font-gemini-en), var(--font-gemini-km), -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 :root {
@@ -45,8 +45,9 @@ body {
   padding: 0;
   background-color: var(--bg-main);
   color: var(--text-primary);
-  font-family: var(--font-kantumruy), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-gemini-en), var(--font-gemini-km), -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 html[lang="km"] body {
