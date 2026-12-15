@@ -2,7 +2,7 @@ import type { Language } from "./types";
 
 export const TRANSLATIONS = {
   en: {
-    brand: "RAG Studio",
+    brand: "Studio Reviewer",
     newChat: "New chat",
     recentChats: "Recent chats",
     noChatsYet: "No conversations yet",
@@ -141,7 +141,7 @@ export const TRANSLATIONS = {
     ],
   },
   km: {
-    brand: "RAG Studio",
+    brand: "Studio Reviewer",
     newChat: "ការជជែកថ្មី",
     recentChats: "ការជជែកថ្មីៗ",
     noChatsYet: "មិនទាន់មានការជជែកនៅឡើយទេ",

@@ -19,7 +19,7 @@ const notoSansKhmer = Noto_Sans_Khmer({
 });
 
 export const metadata: Metadata = {
-  title: "RAG Studio — Ollama Document Assistant",
+  title: "Studio Reviewer — Ollama Document Assistant",
   description: "Bilingual (Khmer & English) RAG chat powered by FastAPI, Docker, Ollama, and Next.js.",
 };
 
