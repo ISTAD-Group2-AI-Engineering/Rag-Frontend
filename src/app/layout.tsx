@@ -1,19 +1,12 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_Khmer } from "next/font/google";
+import { Kantumruy_Pro } from "next/font/google";
 import { AppSettingsProvider } from "@/context/AppSettingsContext";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
+const kantumruyPro = Kantumruy_Pro({
+  subsets: ["khmer", "latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const notoKhmer = Noto_Sans_Khmer({
-  subsets: ["khmer"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-khmer",
+  variable: "--font-kantumruy",
   display: "swap",
 });
 
@@ -28,7 +21,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${notoKhmer.variable} dark`} suppressHydrationWarning>
+    <html lang="en" className={`${kantumruyPro.variable} dark`} suppressHydrationWarning>
       <body className="antialiased">
         <AppSettingsProvider>{children}</AppSettingsProvider>
       </body>
