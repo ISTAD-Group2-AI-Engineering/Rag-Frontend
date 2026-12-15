@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+:root {
+  --bg-main: #faf9f6;
+  --bg-sidebar: #f3f2ee;
+  --bg-surface: #ffffff;
+  --bg-hover: #eae8e1;
+  --bg-user-bubble: #eeede8;
+  --border-subtle: #e4e2dc;
+  --border-strong: #d0cec6;
+  --text-primary: #1a1918;
+  --text-secondary: #5c5b57;
+  --text-muted: #8a8882;
+  --accent-bg: #1a1918;
+  --accent-fg: #ffffff;
+}
+
+.dark {
+  --bg-main: #181818;
+  --bg-sidebar: #121212;
+  --bg-surface: #212121;
+  --bg-hover: #2a2a2a;
+  --bg-user-bubble: #262626;
+  --border-subtle: #2b2b2b;
+  --border-strong: #3e3e3e;
+  --text-primary: #ececec;
+  --text-secondary: #a8a8a8;
+  --text-muted: #767676;
+  --accent-bg: #f4f4f5;
+  --accent-fg: #141414;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: var(--font-inter), var(--font-khmer), -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[lang="km"] body {
+  line-height: 1.75;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Clean Markdown typography inside assistant messages */
+.chat-markdown {
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+html[lang="km"] .chat-markdown {
+  line-height: 1.85;
+}
+
+.chat-markdown p {
+  margin: 0.55rem 0;
+}
+
+.chat-markdown p:first-child {
+  margin-top: 0;
+}
+
+.chat-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.55rem 0;
+  padding-left: 1.4rem;
+}
+
+.chat-markdown ul {
+  list-style-type: disc;
+}
+
+.chat-markdown ol {
+  list-style-type: decimal;
+}
+
+.chat-markdown li {
+  margin: 0.25rem 0;
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-weight: 600;
+  margin: 1rem 0 0.45rem;
+  letter-spacing: -0.015em;
+}
+
+.chat-markdown h1 {
+  font-size: 1.25rem;
+}
+
+.chat-markdown h2 {
+  font-size: 1.12rem;
+}
+
+.chat-markdown h3 {
+  font-size: 1.02rem;
+}
+
+.chat-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  background-color: var(--bg-hover);
+  padding: 0.12rem 0.36rem;
+  border-radius: 0.35rem;
+}
+
+.chat-markdown pre {
+  background-color: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.85rem;
+}
+
+.chat-markdown blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 0.9rem;
+  margin: 0.65rem 0;
+  color: var(--text-secondary);
+}
+
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.9rem;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid var(--border-subtle);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+
+.chat-markdown th {
+  background-color: var(--bg-hover);
+  font-weight: 600;
+}
