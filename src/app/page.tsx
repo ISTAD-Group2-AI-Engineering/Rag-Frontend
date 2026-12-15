@@ -59,7 +59,6 @@ export default function HomePage() {
 
   const [input, setInput] = useState("");
   const [uploadingPdf, setUploadingPdf] = useState(false);
-  const [pullingModel, setPullingModel] = useState<string | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
 
   const activeChatKeyRef = useRef<string>(activeChatKey);
@@ -162,10 +161,11 @@ export default function HomePage() {
         });
 
         setSelectedModel((prev) => {
+          const installed = modelsRes.models.filter((m) => m.installed);
+          if (installed.some((m) => m.model_id === prev)) return prev;
+          if (installed.length > 0) return installed[0].model_id;
           const exists = modelsRes.models.some((m) => m.model_id === prev);
-          if (exists) return prev;
-          const firstInstalled = modelsRes.models.find((m) => m.installed);
-          return firstInstalled?.model_id || modelsRes.default_model;
+          return exists ? prev : modelsRes.default_model;
         });
       } catch {
         setBackendError(true);
@@ -393,21 +393,6 @@ export default function HomePage() {
     } catch (err) {
       const formatted = formatUserError(err, t.deleteDocError);
       showNotice("error", formatted.text, formatted.retryable);
-    }
-  };
-
-  const handlePullModel = async (modelId: string) => {
-    setPullingModel(modelId);
-    try {
-      await api.pullModel(modelId);
-      await refreshSystemData();
-      setSelectedModel(modelId);
-      showNotice("success", `${modelId} ready`);
-    } catch (err) {
-      const formatted = formatUserError(err, "Failed to pull model.");
-      showNotice("error", formatted.text, formatted.retryable);
-    } finally {
-      setPullingModel(null);
     }
   };
 
@@ -773,8 +758,6 @@ export default function HomePage() {
               models={models}
               selectedModel={selectedModel}
               onSelectModel={setSelectedModel}
-              onPullModel={handlePullModel}
-              pullingModel={pullingModel}
               ollamaReachable={Boolean(health?.ollama_reachable)}
               documents={documents}
               selectedDocIds={currentSelectedDocIds}
@@ -793,8 +776,6 @@ export default function HomePage() {
         models={models}
         selectedModel={selectedModel}
         onSelectModel={setSelectedModel}
-        onPullModel={handlePullModel}
-        pullingModel={pullingModel}
         health={health}
         backendError={backendError}
         onRefreshSystem={refreshSystemData}

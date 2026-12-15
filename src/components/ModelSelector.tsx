@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Download, Loader2 } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import type { ModelItem } from "@/lib/types";
 
@@ -9,32 +9,24 @@ export const FALLBACK_MODELS: ModelItem[] = [
   {
     label: "Qwen 2.5 7B",
     model_id: "qwen2.5:7b",
-    description_en: "Default model from Rag Model — strongest reasoning & bilingual",
-    description_km: "ម៉ូដែលលំនាំដើមពី Rag Model — ការវិភាគខ្លាំង និងឆ្លើយពីរភាសាល្អ",
-    installed: false,
-    is_curated: true,
-  },
-  {
-    label: "Qwen 2.5 3B",
-    model_id: "qwen2.5:3b",
-    description_en: "Fast lightweight multilingual model",
-    description_km: "ម៉ូដែលស្រាល និងលឿន សម្រាប់ច្រើនភាសា",
-    installed: false,
-    is_curated: true,
-  },
-  {
-    label: "SeaLLM v2.5 7B",
-    model_id: "seallm-7b-v2.5",
-    description_en: "Specialized for Khmer & Southeast Asian languages",
-    description_km: "ជំនាញភាសាខ្មែរ និងភាសាអាស៊ីអាគ្នេយ៍",
+    description_en: "Default model from Rag Model — strongest reasoning & RAG citations",
+    description_km: "ម៉ូដែលលំនាំដើមពី Rag Model — ការវិភាគខ្លាំង និងប្រភពយោងច្បាស់",
     installed: false,
     is_curated: true,
   },
   {
     label: "Gemma 3 4B",
     model_id: "gemma3:4b",
-    description_en: "Balanced quality & speed from Google",
-    description_km: "គុណភាព និងល្បឿនមានតុល្យភាព",
+    description_en: "Balanced quality & speed — strong Khmer & English",
+    description_km: "គុណភាព និងល្បឿនល្អ — ពូកែភាសាខ្មែរ និងអង់គ្លេស",
+    installed: false,
+    is_curated: true,
+  },
+  {
+    label: "Qwen 2.5 3B",
+    model_id: "qwen2.5:3b",
+    description_en: "Fast lightweight local model",
+    description_km: "ម៉ូដែលស្រាល និងលឿន",
     installed: false,
     is_curated: true,
   },
@@ -44,8 +36,6 @@ interface ModelSelectorProps {
   models: ModelItem[];
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
-  onPullModel: (modelId: string) => Promise<void>;
-  pullingModel: string | null;
   ollamaReachable: boolean;
   direction?: "up" | "down";
   align?: "left" | "right";
@@ -56,8 +46,6 @@ export function ModelSelector({
   models,
   selectedModel,
   onSelectModel,
-  onPullModel,
-  pullingModel,
   ollamaReachable,
   direction = "up",
   align = "right",
@@ -112,7 +100,7 @@ export function ModelSelector({
               ollamaReachable && currentModel?.installed
                 ? "bg-emerald-500"
                 : ollamaReachable
-                  ? "bg-amber-500"
+                  ? "bg-sky-500"
                   : "bg-rose-500"
             }`}
           />
@@ -127,7 +115,7 @@ export function ModelSelector({
 
       {open && (
         <div
-          className={`absolute z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl ${popoverPosition}`}
+          className={`absolute z-50 w-76 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl ${popoverPosition}`}
         >
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -143,61 +131,34 @@ export function ModelSelector({
           <div className="max-h-72 space-y-0.5 overflow-y-auto">
             {effectiveModels.map((m) => {
               const isSelected = m.model_id === selectedModel;
-              const isPulling = pullingModel === m.model_id;
               return (
-                <div
+                <button
                   key={m.model_id}
-                  className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
+                  type="button"
+                  onClick={() => {
+                    onSelectModel(m.model_id);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
                     isSelected ? "bg-[var(--bg-hover)]" : "hover:bg-[var(--bg-hover)]/70"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectModel(m.model_id);
-                      setOpen(false);
-                    }}
-                    className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
-                        <span className="truncate">{m.label.split("·")[0].trim()}</span>
-                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />}
-                      </div>
-                      <p className="truncate text-xs text-[var(--text-secondary)]">
-                        {language === "km" ? m.description_km : m.description_en}
-                      </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+                      <span className="truncate">{m.label.split("·")[0].trim()}</span>
+                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />}
                     </div>
-                  </button>
+                    <p className="truncate text-xs text-[var(--text-secondary)]">
+                      {language === "km" ? m.description_km : m.description_en}
+                    </p>
+                  </div>
 
-                  {m.installed ? (
+                  {m.installed && (
                     <span className="shrink-0 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                       {t.installed}
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!ollamaReachable || pullingModel !== null}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void onPullModel(m.model_id);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-strong)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-main)] disabled:opacity-45"
-                    >
-                      {isPulling ? (
-                        <>
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          <span>{t.pullingModel}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Download className="h-3 w-3" />
-                          <span>{t.pullModel}</span>
-                        </>
-                      )}
-                    </button>
                   )}
-                </div>
+                </button>
               );
             })}
           </div>

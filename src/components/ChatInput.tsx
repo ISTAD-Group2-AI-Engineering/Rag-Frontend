@@ -20,8 +20,6 @@ interface ChatInputProps {
   models: ModelItem[];
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
-  onPullModel: (modelId: string) => Promise<void>;
-  pullingModel: string | null;
   ollamaReachable: boolean;
   documents: DocumentItem[];
   selectedDocIds: number[];
@@ -42,8 +40,6 @@ export function ChatInput({
   models,
   selectedModel,
   onSelectModel,
-  onPullModel,
-  pullingModel,
   ollamaReachable,
   documents,
   selectedDocIds,
@@ -162,8 +158,6 @@ export function ChatInput({
                 models={models}
                 selectedModel={selectedModel}
                 onSelectModel={onSelectModel}
-                onPullModel={onPullModel}
-                pullingModel={pullingModel}
                 ollamaReachable={ollamaReachable}
                 direction="up"
                 align="right"
