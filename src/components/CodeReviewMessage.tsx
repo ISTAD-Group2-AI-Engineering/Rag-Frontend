@@ -47,17 +47,47 @@ function parseTrailingReviewJson(md: string): ParsedReviewPayload | null {
   return null;
 }
 
+const PLACEHOLDER_PATCH_SNIPPETS = [
+  "complete fixed code here",
+  "complete corrected code",
+  "fixed code here",
+  "put fixed code here",
+  "your fixed code here",
+  "<complete",
+  "កូដពេញលេញ",
+];
+
+function isPlaceholderPatch(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned) return true;
+  const lower = cleaned.toLowerCase();
+  if (lower === "..." || lower === "none" || lower === "n/a") return true;
+  return cleaned.length < 140 && PLACEHOLDER_PATCH_SNIPPETS.some((s) => lower.includes(s));
+}
+
 function extractFallbackCodeBlock(md: string): string {
   const clean = stripTrailingJsonBlock(md);
   const regex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
   let last = "";
   let match: RegExpExecArray | null;
   while ((match = regex.exec(clean)) !== null) {
-    if ((match[1] || "").toLowerCase() !== "json" && match[2].trim()) {
-      last = match[2].trim();
+    const lang = (match[1] || "").toLowerCase();
+    const body = match[2].trim();
+    if (lang !== "json" && body && !isPlaceholderPatch(body)) {
+      last = body;
     }
   }
-  return last;
+  if (last) return last;
+
+  const unclosed = clean.match(/```([a-zA-Z0-9_+-]*)\n([\s\S]+)$/);
+  if (unclosed) {
+    const lang = (unclosed[1] || "").toLowerCase();
+    const body = unclosed[2].replace(/`+\s*$/, "").trim();
+    if (lang !== "json" && body && !isPlaceholderPatch(body)) {
+      return body;
+    }
+  }
+  return "";
 }
 
 function stripDuplicateFixedCodeSection(md: string, fixedCode: string): string {
@@ -187,7 +217,11 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
 
   const fixedCode = useMemo(() => {
     if (isStreaming) return "";
-    if (typeof parsed?.patched_code === "string" && parsed.patched_code.trim()) {
+    if (
+      typeof parsed?.patched_code === "string" &&
+      parsed.patched_code.trim() &&
+      !isPlaceholderPatch(parsed.patched_code)
+    ) {
       return parsed.patched_code.trim();
     }
     const hasFixedHeading =

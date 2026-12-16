@@ -194,6 +194,24 @@ function isSupportedClientCodePath(fullPath: string): boolean {
   return SUPPORTED_CODE_EXTS.has(ext);
 }
 
+const PLACEHOLDER_PATCH_SNIPPETS = [
+  "complete fixed code here",
+  "complete corrected code",
+  "fixed code here",
+  "put fixed code here",
+  "your fixed code here",
+  "<complete",
+  "កូដពេញលេញ",
+];
+
+function isPlaceholderPatch(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned) return true;
+  const lower = cleaned.toLowerCase();
+  if (lower === "..." || lower === "none" || lower === "n/a") return true;
+  return cleaned.length < 140 && PLACEHOLDER_PATCH_SNIPPETS.some((s) => lower.includes(s));
+}
+
 function stripTrailingJsonBlock(md: string): string {
   const idx = md.lastIndexOf("```json");
   return idx !== -1 ? md.slice(0, idx).trim() : md.trim();
@@ -205,11 +223,24 @@ function extractFallbackCodeBlock(md: string): string {
   let last = "";
   let match: RegExpExecArray | null;
   while ((match = regex.exec(clean)) !== null) {
-    if ((match[1] || "").toLowerCase() !== "json" && match[2].trim()) {
-      last = match[2].trim();
+    const lang = (match[1] || "").toLowerCase();
+    const body = match[2].trim();
+    if (lang !== "json" && body && !isPlaceholderPatch(body)) {
+      last = body;
     }
   }
-  return last;
+  if (last) return last;
+
+  // Fallback for small models truncated before closing the trailing code fence
+  const unclosed = clean.match(/```([a-zA-Z0-9_+-]*)\n([\s\S]+)$/);
+  if (unclosed) {
+    const lang = (unclosed[1] || "").toLowerCase();
+    const body = unclosed[2].replace(/`+\s*$/, "").trim();
+    if (lang !== "json" && body && !isPlaceholderPatch(body)) {
+      return body;
+    }
+  }
+  return "";
 }
 
 function stripDuplicateFixedCodeSection(md: string, fixedCode: string): string {
@@ -897,8 +928,10 @@ export function CodeReviewerWorkspace({
   };
 
   const fixedCode = useMemo(() => {
-    if (activeReview?.patched_code?.trim()) return activeReview.patched_code.trim();
-    if (!streaming && streamMarkdown) return extractFallbackCodeBlock(streamMarkdown);
+    const patched = activeReview?.patched_code?.trim() || "";
+    if (patched && !isPlaceholderPatch(patched)) return patched;
+    const rawMd = activeReview ? activeReview.review_markdown : !streaming ? streamMarkdown : "";
+    if (rawMd) return extractFallbackCodeBlock(rawMd);
     return "";
   }, [activeReview, streaming, streamMarkdown]);
 
@@ -1761,19 +1794,82 @@ export function CodeReviewerWorkspace({
                         </div>
 
                         {fixedCode && (
-                          <button
-                            type="button"
-                            onClick={() => setOutputTab("fixed")}
-                            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-4 py-2.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <Wand2 className="h-3.5 w-3.5 text-emerald-500" />
-                              <span>
-                                {isKm ? "មើលកូដដែលបានកែតម្រូវ" : "View Fixed Code"}
+                          <div className="overflow-hidden rounded-xl border border-emerald-500/25 bg-[var(--bg-sidebar)]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                                <Wand2 className="h-3.5 w-3.5 text-emerald-500" />
+                                <span>
+                                  {isKm ? "កូដដែលបានកែតម្រូវ" : "Fixed Code"}
+                                </span>
                               </span>
-                            </span>
-                            <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
-                          </button>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCompareMode(true);
+                                    setOutputTab("fixed");
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                                >
+                                  <Columns2 className="h-3 w-3" />
+                                  <span>{isKm ? "ប្រៀបធៀប" : "Compare"}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={handleApplyFixed}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-fg)] transition hover:opacity-90"
+                                >
+                                  {applied ? <Check className="h-3 w-3" /> : <Wand2 className="h-3 w-3" />}
+                                  <span>
+                                    {applied
+                                      ? isKm
+                                        ? "បានដាក់"
+                                        : "Applied"
+                                      : isKm
+                                        ? "ប្រើកូដនេះ"
+                                        : "Apply"}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyFixed()}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                                >
+                                  {copied ? (
+                                    <Check className="h-3 w-3 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                  <span>
+                                    {copied
+                                      ? isKm
+                                        ? "បានចម្លង"
+                                        : "Copied"
+                                      : isKm
+                                        ? "ចម្លង"
+                                        : "Copy"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex max-h-[360px] overflow-auto p-3.5 font-mono text-xs leading-6">
+                              <div
+                                aria-hidden="true"
+                                className="mr-4 select-none text-right text-[var(--text-muted)]"
+                              >
+                                {fixedCode.split("\n").map((_, idx) => (
+                                  <div key={idx + 1}>{idx + 1}</div>
+                                ))}
+                              </div>
+                              <pre className="flex-1 text-[var(--text-primary)]">
+                                <code>{fixedCode}</code>
+                              </pre>
+                            </div>
+                          </div>
                         )}
                       </>
                     ) : (
