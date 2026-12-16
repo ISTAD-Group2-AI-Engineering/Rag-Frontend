@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Check,
+  Code2,
   FolderOpen,
   Loader2,
   MessageSquare,
@@ -54,6 +56,7 @@ export function Sidebar({
   onOpenSettings,
 }: SidebarProps) {
   const { t } = useAppSettings();
+  const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
 
@@ -104,7 +107,7 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* New chat + Section navigation (Chat / Documents) */}
+        {/* New chat + Code Reviewer button + Section navigation (Chat / Documents) */}
         <div className="space-y-2 px-3 py-2">
           <button
             type="button"
@@ -113,6 +116,15 @@ export function Sidebar({
           >
             <Plus className="h-4 w-4" />
             <span>{t.newChat}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => router.push("/code-reviewer")}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500 active:scale-[0.99]"
+          >
+            <Code2 className="h-4 w-4" />
+            <span>{t.openCodeReviewerStudio}</span>
           </button>
 
           <nav className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-main)] p-1 text-xs font-medium">
@@ -173,6 +185,8 @@ export function Sidebar({
                   >
                     {isRunning ? (
                       <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-500" />
+                    ) : conv.mode === "code_review" ? (
+                      <Code2 className="h-3.5 w-3.5 shrink-0 text-violet-500/80" />
                     ) : (
                       <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-60" />
                     )}

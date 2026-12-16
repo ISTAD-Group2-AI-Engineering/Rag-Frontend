@@ -12,6 +12,7 @@ import { Sidebar, type ActiveSection } from "@/components/Sidebar";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import { ApiError, api, streamChat } from "@/lib/api";
 import type {
+  AttachedCodeFile,
   ChatMode,
   Conversation,
   DocumentItem,
@@ -21,6 +22,65 @@ import type {
   ModelPullJob,
   UploadFileEntry,
 } from "@/lib/types";
+
+const SAMPLE_BUGGY_PYTHON = `import sqlite3
+
+API_KEY = "sk-live-hardcoded-demo-key-987654321"
+
+def get_user_orders(db_path: str, username: str, cache=[]):
+    conn = sqlite3.connect(db_path)
+    try:
+        query = "SELECT * FROM orders WHERE username = '" + username + "'"
+        rows = conn.execute(query).fetchall()
+        cache.extend(rows)
+        return rows
+    except:
+        return []
+`;
+
+const EXT_TO_LANG: Record<string, string> = {
+  py: "python",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  ts: "typescript",
+  tsx: "tsx",
+  jsx: "jsx",
+  java: "java",
+  go: "go",
+  rs: "rust",
+  c: "c",
+  cpp: "cpp",
+  cc: "cpp",
+  h: "c",
+  hpp: "cpp",
+  cs: "csharp",
+  php: "php",
+  rb: "ruby",
+  kt: "kotlin",
+  swift: "swift",
+  sql: "sql",
+  sh: "bash",
+  bash: "bash",
+  yaml: "yaml",
+  yml: "yaml",
+  json: "json",
+  html: "html",
+  css: "css",
+  scss: "scss",
+  md: "markdown",
+  diff: "diff",
+  patch: "diff",
+};
+
+function inferCodeLanguage(filename: string): string {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  return EXT_TO_LANG[ext] || "text";
+}
+
+function isValidChatMode(value: string): value is ChatMode {
+  return value === "auto" || value === "rag" || value === "general" || value === "code_review";
+}
 
 interface ToastNotice {
   type: "success" | "error";
@@ -59,6 +119,7 @@ export default function HomePage() {
   const [reconnecting, setReconnecting] = useState(false);
 
   const [input, setInput] = useState("");
+  const [attachedCodeFiles, setAttachedCodeFiles] = useState<AttachedCodeFile[]>([]);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [pullJobs, setPullJobs] = useState<ModelPullJob[]>([]);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
@@ -286,6 +347,10 @@ export default function HomePage() {
     setActiveConversationId(id);
     setActiveChatKey(targetKey);
     activeChatKeyRef.current = targetKey;
+    const selectedConv = conversations.find((c) => c.id === id);
+    if (selectedConv && isValidChatMode(selectedConv.mode)) {
+      setMode(selectedConv.mode);
+    }
 
     // If this conversation is already streaming live in memory, keep its live messages
     if (streamsRef.current[targetKey]) {
@@ -314,6 +379,57 @@ export default function HomePage() {
     activeChatKeyRef.current = nextKey;
     setMode(defaultMode);
     setInput("");
+    setAttachedCodeFiles([]);
+  };
+
+  const handleAddCodeFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    const added: AttachedCodeFile[] = [];
+    for (const file of files.slice(0, 5)) {
+      try {
+        const text = await file.text();
+        if (text.includes("\u0000")) {
+          showNotice("error", t.codeFileReadError);
+          continue;
+        }
+        const trimmed = text.length > 12000 ? `${text.slice(0, 12000)}\n# ... (truncated)` : text;
+        added.push({
+          id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          filename: file.name,
+          content: trimmed,
+          language: inferCodeLanguage(file.name),
+          lineCount: Math.max(1, trimmed.split(/\r?\n/).length),
+        });
+      } catch {
+        showNotice("error", t.codeFileReadError);
+      }
+    }
+    if (added.length > 0) {
+      setAttachedCodeFiles((prev) => [...prev, ...added].slice(0, 5));
+      setMode("code_review");
+    }
+  };
+
+  const handleRemoveCodeFile = (id: string) => {
+    setAttachedCodeFiles((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleLoadSampleCode = () => {
+    setMode("code_review");
+    setAttachedCodeFiles([
+      {
+        id: `sample-${Date.now()}`,
+        filename: "orders_service.py",
+        content: SAMPLE_BUGGY_PYTHON,
+        language: "python",
+        lineCount: SAMPLE_BUGGY_PYTHON.trim().split("\n").length,
+      },
+    ]);
+    setInput(
+      language === "km"
+        ? "សូមត្រួតពិនិត្យកូដនេះរកបញ្ហាសុវត្ថិភាព និងកំហុស។"
+        : "Review this code for security vulnerabilities and bugs.",
+    );
   };
 
   const handleAskWithDocs = (docIds: number[]) => {
@@ -473,12 +589,39 @@ export default function HomePage() {
   };
 
   const sendMessage = async (overrideText?: string) => {
-    const prompt = (overrideText ?? input).trim();
     const initialKey = activeChatKeyRef.current;
-    if (!prompt || streamsRef.current[initialKey]) return;
+    if (streamsRef.current[initialKey]) return;
+
+    const filesToSend = overrideText !== undefined ? [] : attachedCodeFiles;
+    const rawUserText = (overrideText ?? input).trim();
+    if (!rawUserText && filesToSend.length === 0) return;
+
+    const effectiveMode: ChatMode = filesToSend.length > 0 ? "code_review" : mode;
+    if (effectiveMode !== mode) {
+      setMode(effectiveMode);
+    }
+
+    let prompt = rawUserText;
+    if (filesToSend.length > 0) {
+      const header =
+        rawUserText ||
+        (language === "km"
+          ? "សូមត្រួតពិនិត្យកូដខាងក្រោមនេះ។"
+          : "Please review the attached code.");
+      const codeBlocks = filesToSend.map(
+        (f) => `**File: ${f.filename}**\n\`\`\`${f.language}\n${f.content.trimEnd()}\n\`\`\``,
+      );
+      prompt = `${header}\n\n${codeBlocks.join("\n\n")}`;
+      if (prompt.length > 15500) {
+        prompt = `${prompt.slice(0, 15450)}\n...\n\`\`\``;
+      }
+    }
 
     const initialConversationId = activeConversationId;
     setInput("");
+    if (filesToSend.length > 0) {
+      setAttachedCodeFiles([]);
+    }
 
     let streamKey = initialKey;
     const tempUserId = -Date.now();
@@ -530,7 +673,7 @@ export default function HomePage() {
         conversation_id: initialConversationId,
         message: prompt,
         model: selectedModel,
-        mode,
+        mode: effectiveMode,
         language,
         top_k: topK,
         min_score: minScore,
@@ -611,7 +754,7 @@ export default function HomePage() {
               : {
                   id: meta.conversation_id,
                   title: meta.conversation_title,
-                  mode,
+                  mode: effectiveMode,
                   created_at: now,
                   updated_at: now,
                   message_count: 1,
@@ -664,7 +807,10 @@ export default function HomePage() {
           ),
         }));
         if (activeChatKeyRef.current === targetKey) {
-          setInput(prompt);
+          setInput(rawUserText);
+          if (filesToSend.length > 0) {
+            setAttachedCodeFiles(filesToSend);
+          }
         }
       }
     } finally {
@@ -804,6 +950,8 @@ export default function HomePage() {
               documentCount={
                 currentSelectedDocIds.length > 0 ? currentSelectedDocIds.length : documents.length
               }
+              mode={mode}
+              onSwitchToCodeReview={() => setMode("code_review")}
               onSelectSuggestion={(prompt) => void sendMessage(prompt)}
               onFeedback={handleFeedback}
             />
@@ -816,6 +964,10 @@ export default function HomePage() {
               isStreaming={isCurrentStreaming}
               uploadingPdf={uploadingPdf}
               onUploadPdfs={handleUploadPdfs}
+              attachedCodeFiles={attachedCodeFiles}
+              onAddCodeFiles={handleAddCodeFiles}
+              onRemoveCodeFile={handleRemoveCodeFile}
+              onLoadSampleCode={handleLoadSampleCode}
               mode={mode}
               onModeChange={setMode}
               models={models}

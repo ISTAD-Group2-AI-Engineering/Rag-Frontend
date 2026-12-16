@@ -5,20 +5,24 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Check,
+  Code2,
   Copy,
   FileSearch,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import { useAppSettings } from "@/context/AppSettingsContext";
+import { CodeReviewMessage } from "@/components/CodeReviewMessage";
 import { SourceCitations } from "@/components/SourceCitations";
-import type { Message } from "@/lib/types";
+import { useAppSettings } from "@/context/AppSettingsContext";
+import type { ChatMode, Message } from "@/lib/types";
 
 interface ChatViewProps {
   messages: Message[];
   isStreaming: boolean;
   documentCount: number;
+  mode: ChatMode;
+  onSwitchToCodeReview: () => void;
   onSelectSuggestion: (prompt: string) => void;
   onFeedback: (messageId: number, value: -1 | 0 | 1) => Promise<void>;
 }
@@ -27,6 +31,8 @@ export function ChatView({
   messages,
   isStreaming,
   documentCount,
+  mode,
+  onSwitchToCodeReview,
   onSelectSuggestion,
   onFeedback,
 }: ChatViewProps) {
@@ -49,26 +55,50 @@ export function ChatView({
   };
 
   if (messages.length === 0) {
+    const isCodeReview = mode === "code_review";
+    const starterCards = isCodeReview ? t.codeReviewSuggestions : t.suggestions;
+
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-4 py-10">
         <div className="w-full max-w-2xl text-center">
-          <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
-            <Sparkles className="h-6 w-6 text-[var(--text-primary)]" />
+          <div
+            className={`mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border bg-[var(--bg-surface)] shadow-sm ${
+              isCodeReview
+                ? "border-violet-500/35 text-violet-500"
+                : "border-[var(--border-subtle)] text-[var(--text-primary)]"
+            }`}
+          >
+            {isCodeReview ? <Code2 className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
           </div>
 
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            {t.welcomeTitle}
+            {isCodeReview ? t.codeReviewWelcomeTitle : t.welcomeTitle}
           </h1>
 
           <p className="mx-auto mt-2.5 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)]">
-            {documentCount > 0
-              ? t.welcomeSubtitleWithDocs(documentCount)
-              : t.welcomeSubtitleNoDocs}
+            {isCodeReview
+              ? t.codeReviewWelcomeSubtitle
+              : documentCount > 0
+                ? t.welcomeSubtitleWithDocs(documentCount)
+                : t.welcomeSubtitleNoDocs}
           </p>
 
+          {!isCodeReview && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={onSwitchToCodeReview}
+                className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-3.5 py-1.5 text-xs font-medium text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-400"
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>{t.switchToCodeReview}</span>
+              </button>
+            </div>
+          )}
+
           {/* 4 clean Claude/ChatGPT starter prompt cards */}
-          <div className="mt-8 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
-            {t.suggestions.map((item, idx) => (
+          <div className="mt-7 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
+            {starterCards.map((item, idx) => (
               <button
                 key={idx}
                 type="button"
@@ -97,28 +127,53 @@ export function ChatView({
           const isLastAssistant = !isUser && idx === messages.length - 1;
 
           if (isUser) {
+            const hasCodeFence = msg.content.includes("```");
             return (
               <div key={msg.id} className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[var(--bg-user-bubble)] px-4 py-3 text-[15px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap sm:max-w-[78%]">
-                  {msg.content}
+                <div
+                  className={`max-w-[85%] rounded-2xl rounded-br-md bg-[var(--bg-user-bubble)] px-4 py-3 text-[15px] leading-relaxed text-[var(--text-primary)] sm:max-w-[78%] ${
+                    hasCodeFence ? "w-full overflow-hidden" : "whitespace-pre-wrap"
+                  }`}
+                >
+                  {hasCodeFence ? (
+                    <div className="chat-markdown text-sm text-[var(--text-primary)]">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                    </div>
+                  ) : (
+                    msg.content
+                  )}
                 </div>
               </div>
             );
           }
 
           const badgeLabel =
-            msg.answer_mode === "rag"
-              ? t.badgeRag
-              : msg.answer_mode === "not_found"
-                ? t.badgeNotFound
-                : msg.answer_mode === "general"
-                  ? t.badgeGeneral
-                  : null;
+            msg.answer_mode === "code_review"
+              ? t.badgeCodeReview
+              : msg.answer_mode === "rag"
+                ? t.badgeRag
+                : msg.answer_mode === "not_found"
+                  ? t.badgeNotFound
+                  : msg.answer_mode === "general"
+                    ? t.badgeGeneral
+                    : null;
+
+          const isCodeReviewReply = msg.answer_mode === "code_review";
 
           return (
             <div key={msg.id} className="flex items-start gap-3.5">
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                <Sparkles className="h-4 w-4" />
+              <div
+                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border bg-[var(--bg-surface)] ${
+                  isCodeReviewReply
+                    ? "border-violet-500/35 text-violet-500"
+                    : "border-[var(--border-subtle)] text-[var(--text-primary)]"
+                }`}
+              >
+                {isCodeReviewReply ? (
+                  <Code2 className="h-4 w-4" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
               </div>
 
               <div className="min-w-0 flex-1">
@@ -130,14 +185,17 @@ export function ChatView({
                   {badgeLabel && (
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        msg.answer_mode === "rag"
-                          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-                          : msg.answer_mode === "not_found"
-                            ? "bg-amber-500/12 text-amber-600 dark:text-amber-400"
-                            : "bg-sky-500/12 text-sky-600 dark:text-sky-400"
+                        msg.answer_mode === "code_review"
+                          ? "bg-violet-500/12 text-violet-600 dark:text-violet-400"
+                          : msg.answer_mode === "rag"
+                            ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                            : msg.answer_mode === "not_found"
+                              ? "bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                              : "bg-sky-500/12 text-sky-600 dark:text-sky-400"
                       }`}
                     >
                       {msg.answer_mode === "rag" && <FileSearch className="h-3 w-3" />}
+                      {msg.answer_mode === "code_review" && <Code2 className="h-3 w-3" />}
                       {badgeLabel}
                     </span>
                   )}
@@ -153,9 +211,16 @@ export function ChatView({
 
                 {/* Message content */}
                 {msg.content ? (
-                  <div className="chat-markdown text-[15px] text-[var(--text-primary)]">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
-                  </div>
+                  isCodeReviewReply ? (
+                    <CodeReviewMessage
+                      content={msg.content}
+                      isStreaming={isStreaming && isLastAssistant}
+                    />
+                  ) : (
+                    <div className="chat-markdown text-[15px] text-[var(--text-primary)]">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                    </div>
+                  )
                 ) : (
                   <div className="flex items-center gap-2 py-1 text-sm text-[var(--text-muted)]">
                     <span className="inline-flex gap-1">
@@ -167,7 +232,7 @@ export function ChatView({
                   </div>
                 )}
 
-                {/* Retrieved PDF citations */}
+                {/* Retrieved PDF / Codebase citations */}
                 <SourceCitations sources={msg.sources} />
 
                 {/* Action bar (copy + feedback) */}

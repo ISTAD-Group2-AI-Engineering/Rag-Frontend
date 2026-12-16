@@ -1,11 +1,20 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { ArrowUp, Loader2, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Code2, FileCode2, Loader2, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { DocumentScopeSelector } from "@/components/DocumentScopeSelector";
 import { ModelSelector } from "@/components/ModelSelector";
 import { useAppSettings } from "@/context/AppSettingsContext";
-import type { ChatMode, DocumentItem, ModelItem, UploadFileEntry } from "@/lib/types";
+import type {
+  AttachedCodeFile,
+  ChatMode,
+  DocumentItem,
+  ModelItem,
+  UploadFileEntry,
+} from "@/lib/types";
+
+const CODE_FILE_ACCEPT =
+  ".py,.js,.ts,.tsx,.jsx,.java,.go,.rs,.c,.cpp,.h,.hpp,.cs,.php,.rb,.kt,.swift,.sql,.sh,.bash,.yaml,.yml,.json,.html,.css,.scss,.md,.txt,.diff,.patch";
 
 interface ChatInputProps {
   value: string;
@@ -15,6 +24,10 @@ interface ChatInputProps {
   isStreaming: boolean;
   uploadingPdf: boolean;
   onUploadPdfs: (entries: UploadFileEntry[], fromFolder?: boolean) => Promise<void>;
+  attachedCodeFiles: AttachedCodeFile[];
+  onAddCodeFiles: (files: File[]) => Promise<void>;
+  onRemoveCodeFile: (id: string) => void;
+  onLoadSampleCode?: () => void;
   mode: ChatMode;
   onModeChange: (mode: ChatMode) => void;
   models: ModelItem[];
@@ -35,6 +48,10 @@ export function ChatInput({
   isStreaming,
   uploadingPdf,
   onUploadPdfs,
+  attachedCodeFiles,
+  onAddCodeFiles,
+  onRemoveCodeFile,
+  onLoadSampleCode,
   mode,
   onModeChange,
   models,
@@ -49,18 +66,29 @@ export function ChatInput({
   const { t } = useAppSettings();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const codeFileInputRef = useRef<HTMLInputElement>(null);
+  const lastChatModeRef = useRef<ChatMode>("auto");
+
+  const canSend = Boolean(value.trim() || attachedCodeFiles.length > 0);
+  const isCodeReviewMode = mode === "code_review";
+
+  useEffect(() => {
+    if (mode !== "code_review") {
+      lastChatModeRef.current = mode;
+    }
+  }, [mode]);
 
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [value]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!isStreaming && value.trim()) {
+      if (!isStreaming && canSend) {
         onSend();
       }
     }
@@ -76,29 +104,82 @@ export function ChatInput({
     e.target.value = "";
   };
 
+  const handleCodeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await onAddCodeFiles(Array.from(files));
+    e.target.value = "";
+  };
+
   const modes: { id: ChatMode; label: string; title: string }[] = [
     { id: "auto", label: t.modeAuto, title: t.modeAutoDesc },
     { id: "rag", label: t.modeRag, title: t.modeRagDesc },
     { id: "general", label: t.modeGeneral, title: t.modeGeneralDesc },
   ];
 
+  const handleToggleCodeReview = () => {
+    if (isCodeReviewMode) {
+      onModeChange(lastChatModeRef.current);
+    } else {
+      onModeChange("code_review");
+    }
+  };
+
   return (
     <div className="shrink-0 bg-[var(--bg-main)] px-4 pt-2 pb-4">
       <div className="mx-auto max-w-3xl">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm transition focus-within:border-[var(--border-strong)]">
+        <div
+          className={`rounded-2xl border bg-[var(--bg-surface)] shadow-sm transition focus-within:border-[var(--border-strong)] ${
+            isCodeReviewMode
+              ? "border-violet-500/35 focus-within:border-violet-500/60"
+              : "border-[var(--border-subtle)]"
+          }`}
+        >
+          {/* Attached code file chips */}
+          {attachedCodeFiles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] px-3.5 py-2">
+              {attachedCodeFiles.map((file) => (
+                <span
+                  key={file.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+                  <span className="max-w-44 truncate font-mono text-[11px] font-medium">
+                    {file.filename}
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    · {t.linesCount(file.lineCount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveCodeFile(file.id)}
+                    aria-label={`Remove ${file.filename}`}
+                    className="rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
           <textarea
             ref={textareaRef}
             rows={1}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={t.composerPlaceholder}
+            placeholder={
+              isCodeReviewMode ? t.composerPlaceholderCodeReview : t.composerPlaceholder
+            }
             disabled={isStreaming}
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-70"
+            className={`w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-70 ${
+              isCodeReviewMode && value.includes("\n") ? "font-mono text-[13px]" : ""
+            }`}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-            {/* Left controls: Attach PDF + RAG mode segmented pills */}
+            {/* Left controls: Attach PDF + Attach Code + Mode pills + Scope */}
             <div className="flex flex-wrap items-center gap-1.5">
               <input
                 ref={fileInputRef}
@@ -107,6 +188,15 @@ export function ChatInput({
                 multiple
                 className="hidden"
                 onChange={handleFileChange}
+              />
+
+              <input
+                ref={codeFileInputRef}
+                type="file"
+                accept={CODE_FILE_ACCEPT}
+                multiple
+                className="hidden"
+                onChange={handleCodeFileChange}
               />
 
               <button
@@ -124,7 +214,22 @@ export function ChatInput({
                 <span className="hidden sm:inline">{t.attachPdf}</span>
               </button>
 
-              <div className="flex items-center rounded-xl bg-[var(--bg-main)] p-0.5 text-xs">
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() => codeFileInputRef.current?.click()}
+                title={t.attachCodeFile}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                  isCodeReviewMode
+                    ? "bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <FileCode2 className="h-4 w-4" />
+                <span className="hidden sm:inline">{t.attachCodeFile}</span>
+              </button>
+
+              <div className="flex flex-wrap items-center rounded-xl bg-[var(--bg-main)] p-0.5 text-xs">
                 {modes.map((item) => (
                   <button
                     key={item.id}
@@ -141,6 +246,32 @@ export function ChatInput({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                title={t.modeCodeReviewDesc}
+                aria-pressed={isCodeReviewMode}
+                onClick={handleToggleCodeReview}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  isCodeReviewMode
+                    ? "border-violet-600 bg-violet-600 text-white shadow-sm hover:bg-violet-500"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-primary)] hover:border-violet-500/40 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400"
+                }`}
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>{t.modeCodeReview}</span>
+              </button>
+
+              {isCodeReviewMode && !value.trim() && attachedCodeFiles.length === 0 && onLoadSampleCode && (
+                <button
+                  type="button"
+                  onClick={onLoadSampleCode}
+                  className="inline-flex items-center gap-1 rounded-xl border border-violet-500/30 bg-violet-500/8 px-2.5 py-1 text-xs font-medium text-violet-600 transition hover:bg-violet-500/15 dark:text-violet-400"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>{t.trySampleCode}</span>
+                </button>
+              )}
 
               {mode !== "general" && (
                 <DocumentScopeSelector
@@ -177,7 +308,7 @@ export function ChatInput({
                 <button
                   type="button"
                   onClick={onSend}
-                  disabled={!value.trim()}
+                  disabled={!canSend}
                   title={t.send}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent-fg)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >

@@ -131,6 +131,7 @@ export function SettingsModal({
     { id: "auto", label: t.modeAuto },
     { id: "rag", label: t.modeRag },
     { id: "general", label: t.modeGeneral },
+    { id: "code_review", label: t.modeCodeReview },
   ];
 
   return (
@@ -271,7 +272,7 @@ export function SettingsModal({
               <span className="font-medium text-[var(--text-primary)]">
                 {t.settingsDefaultModeLabel}
               </span>
-              <div className="flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-0.5 text-xs font-medium">
+              <div className="flex flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-0.5 text-xs font-medium">
                 {modeOptions.map((opt) => (
                   <button
                     key={opt.id}
