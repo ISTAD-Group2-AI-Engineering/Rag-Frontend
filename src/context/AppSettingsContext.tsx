@@ -69,7 +69,8 @@ export function AppSettingsProvider({ children }: { children: React.ReactNode })
         if (
           parsed.defaultMode === "auto" ||
           parsed.defaultMode === "rag" ||
-          parsed.defaultMode === "general"
+          parsed.defaultMode === "general" ||
+          parsed.defaultMode === "code_review"
         ) {
           setDefaultMode(parsed.defaultMode);
         }

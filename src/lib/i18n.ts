@@ -27,22 +27,50 @@ export const TRANSLATIONS = {
     modeAuto: "Auto",
     modeRag: "Docs only",
     modeGeneral: "General",
+    modeCodeReview: "Code Review",
     modeAutoDesc: "Uses PDFs when relevant, otherwise general AI",
     modeRagDesc: "Answers strictly from uploaded PDFs only",
     modeGeneralDesc: "Chat directly with Ollama without searching PDFs",
+    modeCodeReviewDesc: "Review code for bugs, security risks & guidelines with static scan + RAG",
     welcomeTitle: "How can I help you today?",
     welcomeSubtitleWithDocs: (count: number) =>
       `${count} PDF document${count === 1 ? "" : "s"} indexed and ready for grounded answers in English & Khmer.`,
     welcomeSubtitleNoDocs:
       "Ask any question in English or Khmer, or attach a PDF to search and cite your documents.",
+    codeReviewWelcomeTitle: "What code should we review?",
+    codeReviewWelcomeSubtitle:
+      "Paste a snippet or attach source files to catch bugs, security risks, and guideline violations with fixed code suggestions.",
+    switchToCodeReview: "Try Code Review mode",
     composerPlaceholder: "Ask a question in English or Khmer...",
+    composerPlaceholderCodeReview: "Paste code, attach source file(s), or add review instructions...",
     attachPdf: "Attach PDF",
+    attachCodeFile: "Attach code",
+    trySampleCode: "Sample code",
+    linesCount: (n: number) => `${n} line${n === 1 ? "" : "s"}`,
+    codeFileReadError: "Could not read that file. Please attach a plain text source code file.",
     send: "Send",
     stop: "Stop",
     disclaimer: "Studio Reviewer may make mistakes. Verify important details from cited sources.",
     badgeRag: "From Documents",
     badgeGeneral: "General AI",
     badgeNotFound: "Not in Documents",
+    badgeCodeReview: "Code Review",
+    fixedCodeLabel: "Fixed Code",
+    issuesFoundLabel: "Issues Found",
+    verdictApprove: "Looks Good",
+    verdictChangesNeeded: "Changes Needed",
+    verdictSuggestions: "Suggestions",
+    lineLabel: (n: number) => `Line ${n}`,
+    categoryLabels: {
+      bug: "Bug",
+      security: "Security",
+      performance: "Performance",
+      style: "Style",
+      architecture: "Architecture",
+      guideline: "Guideline",
+      maintainability: "Maintainability",
+    } as Record<string, string>,
+    openCodeReviewerStudio: "Code Reviewer",
     sourcesLabel: (n: number) => `${n} source${n === 1 ? "" : "s"}`,
     pageLabel: (p: number) => `Page ${p}`,
     scoreLabel: (s: number) => `${Math.round(s * 100)}% match`,
@@ -144,6 +172,28 @@ export const TRANSLATIONS = {
         prompt: "Explain the most important concept in simple terms with citations.",
       },
     ],
+    codeReviewSuggestions: [
+      {
+        title: "Security & SQLi audit",
+        prompt:
+          "Review this Python function for security vulnerabilities and bugs:\n\n```python\nimport sqlite3\n\nAPI_KEY = \"sk-live-hardcoded-demo-key-987654321\"\n\ndef get_user_orders(db_path: str, username: str, cache=[]):\n    conn = sqlite3.connect(db_path)\n    try:\n        query = \"SELECT * FROM orders WHERE username = '\" + username + \"'\"\n        rows = conn.execute(query).fetchall()\n        cache.extend(rows)\n        return rows\n    except:\n        return []\n```",
+      },
+      {
+        title: "Check React / TS async bug",
+        prompt:
+          "Review this TypeScript fetch helper for race conditions and error handling:\n\n```ts\nexport async function loadUser(id: string) {\n  const res = await fetch('/api/users/' + id);\n  const data = await res.json();\n  return data.user.name.toUpperCase();\n}\n```",
+      },
+      {
+        title: "Performance & clean code",
+        prompt:
+          "Review this loop for performance bottlenecks and readability:\n\n```python\ndef find_duplicates(items):\n    dups = []\n    for i in range(len(items)):\n        for j in range(i + 1, len(items)):\n            if items[i] == items[j] and items[i] not in dups:\n                dups.append(items[i])\n    return dups\n```",
+      },
+      {
+        title: "Review against my PDF guidelines",
+        prompt:
+          "Check if this API handler follows our uploaded coding standards and security rules:\n\n```python\ndef login(username, password):\n    if password == \"admin123\":\n        return {\"ok\": True, \"token\": username}\n    return {\"ok\": False}\n```",
+      },
+    ],
   },
   km: {
     brand: "Studio Reviewer",
@@ -171,22 +221,50 @@ export const TRANSLATIONS = {
     modeAuto: "ស្វ័យប្រវត្តិ",
     modeRag: "តែឯកសារ",
     modeGeneral: "ទូទៅ",
+    modeCodeReview: "ត្រួតពិនិត្យកូដ",
     modeAutoDesc: "ប្រើឯកសារ PDF ពេលពាក់ព័ន្ធ បើមិនដូច្នោះឆ្លើយទូទៅ",
     modeRagDesc: "ឆ្លើយតែពីឯកសារ PDF ដែលបានផ្ទុកឡើងប៉ុណ្ណោះ",
     modeGeneralDesc: "ជជែកផ្ទាល់ជាមួយ Ollama ដោយមិនស្វែងរកក្នុង PDF",
+    modeCodeReviewDesc: "ត្រួតពិនិត្យកូដរកកំហុស សុវត្ថិភាព និងគោលការណ៍កូដជាមួយ Static Scan + RAG",
     welcomeTitle: "តើខ្ញុំអាចជួយអ្នកអ្វីខ្លះថ្ងៃនេះ?",
     welcomeSubtitleWithDocs: (count: number) =>
       `មានឯកសារ PDF ចំនួន ${count} បានរៀបចំរួចរាល់សម្រាប់ឆ្លើយសំណួរជាភាសាខ្មែរ និងអង់គ្លេស។`,
     welcomeSubtitleNoDocs:
       "សួរសំណួរជាភាសាខ្មែរ ឬអង់គ្លេស ឬភ្ជាប់ឯកសារ PDF ដើម្បីស្វែងរក និងបង្ហាញប្រភពយោង។",
+    codeReviewWelcomeTitle: "តើអ្នកចង់ឱ្យត្រួតពិនិត្យកូដណាដែរ?",
+    codeReviewWelcomeSubtitle:
+      "បិទភ្ជាប់កូដ ឬភ្ជាប់ឯកសារកូដ ដើម្បីស្វែងរកកំហុស បញ្ហាសុវត្ថិភាព និងទទួលបានកូដដែលបានកែតម្រូវ។",
+    switchToCodeReview: "សាកល្បងរបៀបត្រួតពិនិត្យកូដ",
     composerPlaceholder: "សរសេរសំណួរជាភាសាខ្មែរ ឬអង់គ្លេស...",
+    composerPlaceholderCodeReview: "បិទភ្ជាប់កូដ ភ្ជាប់ឯកសារកូដ ឬសរសេរការណែនាំសម្រាប់ត្រួតពិនិត្យ...",
     attachPdf: "ភ្ជាប់ឯកសារ PDF",
+    attachCodeFile: "ភ្ជាប់កូដ",
+    trySampleCode: "កូដគំរូ",
+    linesCount: (n: number) => `${n} បន្ទាត់`,
+    codeFileReadError: "មិនអាចអានឯកសារនេះបានទេ។ សូមភ្ជាប់ឯកសារកូដជាអត្ថបទធម្មតា។",
     send: "ផ្ញើ",
     stop: "បញ្ឈប់",
     disclaimer: "Studio Reviewer អាចមានកំហុស។ សូមផ្ទៀងផ្ទាត់ព័ត៌មានសំខាន់ៗតាមប្រភពយោង។",
     badgeRag: "ពីឯកសារ",
     badgeGeneral: "AI ទូទៅ",
     badgeNotFound: "រកមិនឃើញក្នុងឯកសារ",
+    badgeCodeReview: "ត្រួតពិនិត្យកូដ",
+    fixedCodeLabel: "កូដដែលបានកែតម្រូវ",
+    issuesFoundLabel: "បញ្ហាដែលបានរកឃើញ",
+    verdictApprove: "ល្អប្រសើរ",
+    verdictChangesNeeded: "ត្រូវកែតម្រូវ",
+    verdictSuggestions: "មានការណែនាំ",
+    lineLabel: (n: number) => `បន្ទាត់ ${n}`,
+    categoryLabels: {
+      bug: "កំហុសកូដ",
+      security: "សុវត្ថិភាព",
+      performance: "ល្បឿន",
+      style: "រចនាបថ",
+      architecture: "ស្ថាបត្យកម្ម",
+      guideline: "គោលការណ៍",
+      maintainability: "ការថែទាំ",
+    } as Record<string, string>,
+    openCodeReviewerStudio: "ត្រួតពិនិត្យកូដ",
     sourcesLabel: (n: number) => `ប្រភពយោង ${n}`,
     pageLabel: (p: number) => `ទំព័រ ${p}`,
     scoreLabel: (s: number) => `ត្រូវគ្នា ${Math.round(s * 100)}%`,
@@ -288,6 +366,28 @@ export const TRANSLATIONS = {
       {
         title: "ពន្យល់ឱ្យងាយយល់",
         prompt: "សូមពន្យល់គំនិតសំខាន់បំផុតក្នុងឯកសារឱ្យងាយយល់ ព្រមទាំងដាក់ប្រភពយោង។",
+      },
+    ],
+    codeReviewSuggestions: [
+      {
+        title: "ត្រួតពិនិត្យសុវត្ថិភាព និង SQLi",
+        prompt:
+          "សូមត្រួតពិនិត្យកូដ Python នេះរកបញ្ហាសុវត្ថិភាព និងកំហុស៖\n\n```python\nimport sqlite3\n\nAPI_KEY = \"sk-live-hardcoded-demo-key-987654321\"\n\ndef get_user_orders(db_path: str, username: str, cache=[]):\n    conn = sqlite3.connect(db_path)\n    try:\n        query = \"SELECT * FROM orders WHERE username = '\" + username + \"'\"\n        rows = conn.execute(query).fetchall()\n        cache.extend(rows)\n        return rows\n    except:\n        return []\n```",
+      },
+      {
+        title: "ពិនិត្យកំហុស Async TypeScript",
+        prompt:
+          "សូមត្រួតពិនិត្យកូដ TypeScript នេះរកបញ្ហាការគ្រប់គ្រងកំហុស និង null safety៖\n\n```ts\nexport async function loadUser(id: string) {\n  const res = await fetch('/api/users/' + id);\n  const data = await res.json();\n  return data.user.name.toUpperCase();\n}\n```",
+      },
+      {
+        title: "កែលម្អល្បឿន និងភាពស្អាតនៃកូដ",
+        prompt:
+          "សូមត្រួតពិនិត្យកូដនេះរកបញ្ហាល្បឿន និងវិធីសរសេរឱ្យស្អាតជាងមុន៖\n\n```python\ndef find_duplicates(items):\n    dups = []\n    for i in range(len(items)):\n        for j in range(i + 1, len(items)):\n            if items[i] == items[j] and items[i] not in dups:\n                dups.append(items[i])\n    return dups\n```",
+      },
+      {
+        title: "ពិនិត្យតាមឯកសារ PDF គោលការណ៍",
+        prompt:
+          "សូមពិនិត្យថាតើកូដនេះអនុវត្តតាមគោលការណ៍សុវត្ថិភាពក្នុងឯកសារដែរឬទេ៖\n\n```python\ndef login(username, password):\n    if password == \"admin123\":\n        return {\"ok\": True, \"token\": username}\n    return {\"ok\": False}\n```",
       },
     ],
   },

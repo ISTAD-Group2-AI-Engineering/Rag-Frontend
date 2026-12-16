@@ -1,6 +1,14 @@
 export type Language = "en" | "km";
 export type Theme = "light" | "dark";
-export type ChatMode = "auto" | "rag" | "general";
+export type ChatMode = "auto" | "rag" | "general" | "code_review";
+
+export interface AttachedCodeFile {
+  id: string;
+  filename: string;
+  content: string;
+  language: string;
+  lineCount: number;
+}
 
 export interface SourceItem {
   source: string;
