@@ -6,6 +6,7 @@ import type {
   HealthResponse,
   Language,
   Message,
+  ModelPullJob,
   ModelsResponse,
   SourceItem,
   UploadFileEntry,
@@ -76,10 +77,15 @@ export const api = {
   listModels: () => request<ModelsResponse>("/api/models"),
 
   pullModel: (model: string) =>
-    request<{ model: string; status: string }>("/api/models/pull", {
+    request<ModelPullJob>("/api/models/pull", {
       method: "POST",
       body: JSON.stringify({ model }),
     }),
+
+  getModelPullStatus: () => request<ModelPullJob[]>("/api/models/pull/status"),
+
+  deleteModel: (model: string) =>
+    request<void>(`/api/models/${encodeURIComponent(model)}`, { method: "DELETE" }),
 
   listDocuments: () => request<DocumentItem[]>("/api/documents"),
 

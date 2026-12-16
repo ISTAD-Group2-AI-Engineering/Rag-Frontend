@@ -81,6 +81,16 @@ export interface ModelsResponse {
   models: ModelItem[];
 }
 
+export interface ModelPullJob {
+  model: string;
+  state: "pulling" | "done" | "error";
+  status: string;
+  completed: number;
+  total: number;
+  percent: number;
+  error: string | null;
+}
+
 export interface HealthResponse {
   status: "ok";
   ollama_reachable: boolean;

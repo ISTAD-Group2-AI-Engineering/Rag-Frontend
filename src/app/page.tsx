@@ -18,6 +18,7 @@ import type {
   HealthResponse,
   Message,
   ModelItem,
+  ModelPullJob,
   UploadFileEntry,
 } from "@/lib/types";
 
@@ -59,7 +60,9 @@ export default function HomePage() {
 
   const [input, setInput] = useState("");
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [pullJobs, setPullJobs] = useState<ModelPullJob[]>([]);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
+  const completedPullsRef = useRef<Set<string>>(new Set());
 
   const activeChatKeyRef = useRef<string>(activeChatKey);
   const newChatCounterRef = useRef<number>(1);
@@ -186,6 +189,66 @@ export default function HomePage() {
     }, 8000);
     return () => clearInterval(interval);
   }, [backendError, refreshSystemData]);
+
+  // Poll live background model pull jobs while Settings is open or any pull is active
+  const hasActivePull = pullJobs.some((j) => j.state === "pulling");
+  useEffect(() => {
+    if (backendError || (!settingsOpen && !hasActivePull)) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const jobs = await api.getModelPullStatus();
+        if (cancelled) return;
+        setPullJobs(jobs);
+
+        let newlyCompleted = false;
+        for (const job of jobs) {
+          if (job.state === "done" && !completedPullsRef.current.has(job.model)) {
+            completedPullsRef.current.add(job.model);
+            newlyCompleted = true;
+            showNotice("success", t.settingsModelReadyNotice(job.model));
+          }
+        }
+        if (newlyCompleted) {
+          await refreshSystemData(false);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    void poll();
+    if (!hasActivePull) return;
+    const timer = setInterval(() => void poll(), 1500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [backendError, settingsOpen, hasActivePull, refreshSystemData, showNotice, t]);
+
+  const handleStartPullModel = async (modelId: string) => {
+    completedPullsRef.current.delete(modelId);
+    try {
+      const job = await api.pullModel(modelId);
+      setPullJobs((prev) => [job, ...prev.filter((j) => j.model !== job.model)]);
+    } catch (err) {
+      const formatted = formatUserError(err, "Failed to start model download.");
+      showNotice("error", formatted.text, formatted.retryable);
+    }
+  };
+
+  const handleDeleteModel = async (modelId: string) => {
+    try {
+      await api.deleteModel(modelId);
+      setPullJobs((prev) => prev.filter((j) => j.model !== modelId));
+      await refreshSystemData(false);
+      showNotice("success", t.settingsModelDeletedNotice(modelId));
+    } catch (err) {
+      const formatted = formatUserError(err, "Failed to delete model.");
+      showNotice("error", formatted.text, formatted.retryable);
+    }
+  };
 
   const handleManualReconnect = async () => {
     setReconnecting(true);
@@ -776,6 +839,9 @@ export default function HomePage() {
         models={models}
         selectedModel={selectedModel}
         onSelectModel={setSelectedModel}
+        pullJobs={pullJobs}
+        onStartPullModel={handleStartPullModel}
+        onDeleteModel={handleDeleteModel}
         health={health}
         backendError={backendError}
         onRefreshSystem={refreshSystemData}

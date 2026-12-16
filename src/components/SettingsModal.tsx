@@ -2,16 +2,31 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Loader2,
   Moon,
   RefreshCw,
   RotateCcw,
   Settings,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
 import { ModelSelector } from "@/components/ModelSelector";
 import { useAppSettings } from "@/context/AppSettingsContext";
-import type { ChatMode, HealthResponse, ModelItem } from "@/lib/types";
+import type { ChatMode, HealthResponse, ModelItem, ModelPullJob } from "@/lib/types";
+
+const QUICK_PULL_MODELS = ["gemma3:1b", "qwen2.5:1.5b", "qwen2.5:0.5b", "gemma3:4b", "qwen2.5:7b"];
+
+function formatMB(bytes: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -19,6 +34,9 @@ interface SettingsModalProps {
   models: ModelItem[];
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
+  pullJobs: ModelPullJob[];
+  onStartPullModel: (modelId: string) => Promise<void>;
+  onDeleteModel: (modelId: string) => Promise<void>;
   health: HealthResponse | null;
   backendError: boolean;
   onRefreshSystem: () => Promise<void>;
@@ -31,6 +49,9 @@ export function SettingsModal({
   models,
   selectedModel,
   onSelectModel,
+  pullJobs,
+  onStartPullModel,
+  onDeleteModel,
   health,
   backendError,
   onRefreshSystem,
@@ -53,6 +74,9 @@ export function SettingsModal({
     t,
   } = useAppSettings();
 
+  const [customModel, setCustomModel] = useState("");
+  const [submittingPull, setSubmittingPull] = useState(false);
+  const [deletingModel, setDeletingModel] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -65,6 +89,34 @@ export function SettingsModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const installedModels = health?.installed_models ?? [];
+  const installedSet = new Set(installedModels);
+  const suggestedToPull = QUICK_PULL_MODELS.filter(
+    (m) => !installedSet.has(m) && !installedSet.has(`${m}:latest`),
+  );
+
+  const handlePullSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = customModel.trim();
+    if (!target || submittingPull) return;
+    setSubmittingPull(true);
+    try {
+      await onStartPullModel(target);
+      setCustomModel("");
+    } finally {
+      setSubmittingPull(false);
+    }
+  };
+
+  const handleDelete = async (modelId: string) => {
+    setDeletingModel(modelId);
+    try {
+      await onDeleteModel(modelId);
+    } finally {
+      setDeletingModel(null);
+    }
+  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -294,8 +346,8 @@ export function SettingsModal({
             </div>
           </section>
 
-          {/* 4. Ollama & System */}
-          <section className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
+          {/* 4. Ollama & Model Manager */}
+          <section className="space-y-3.5 border-t border-[var(--border-subtle)] pt-5">
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 {t.settingsOllamaSection}
@@ -326,6 +378,128 @@ export function SettingsModal({
                 />
               </div>
             </div>
+
+            {/* Pull Ollama model in background with live progress */}
+            <form onSubmit={(e) => void handlePullSubmit(e)} className="flex gap-2">
+              <input
+                type="text"
+                value={customModel}
+                onChange={(e) => setCustomModel(e.target.value)}
+                placeholder={t.settingsPullCustomPlaceholder}
+                disabled={!health?.ollama_reachable || submittingPull}
+                className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--border-strong)] disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={!customModel.trim() || !health?.ollama_reachable || submittingPull}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] transition hover:opacity-85 disabled:opacity-40"
+              >
+                {submittingPull ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{t.pullModel}</span>
+              </button>
+            </form>
+
+            {/* Quick-pull suggestions */}
+            {health?.ollama_reachable && suggestedToPull.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-[var(--text-muted)]">{t.settingsQuickPull}:</span>
+                {suggestedToPull.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => void onStartPullModel(tag)}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  >
+                    + {tag}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Live background pull progress bars */}
+            {pullJobs.length > 0 && (
+              <div className="space-y-2">
+                {pullJobs.map((job) => (
+                  <div
+                    key={job.model}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        {job.state === "pulling" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
+                        ) : job.state === "done" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
+                        )}
+                        <span>{job.model}</span>
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {job.state === "pulling"
+                          ? job.total > 0
+                            ? `${Math.round(job.percent)}% · ${formatMB(job.completed)} / ${formatMB(job.total)}`
+                            : job.status
+                          : job.state === "done"
+                            ? t.installed
+                            : "Error"}
+                      </span>
+                    </div>
+
+                    {job.state === "pulling" && (
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                          style={{ width: `${Math.max(4, Math.min(100, job.percent))}%` }}
+                        />
+                      </div>
+                    )}
+
+                    {job.state === "error" && job.error && (
+                      <p className="mt-1 text-[11px] text-rose-500">{job.error}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Installed models list with delete */}
+            {installedModels.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {t.settingsInstalledModels} ({installedModels.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {installedModels.map((modelId) => (
+                    <div
+                      key={modelId}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-1 text-xs"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span className="font-medium text-[var(--text-primary)]">{modelId}</span>
+                      <button
+                        type="button"
+                        disabled={deletingModel === modelId}
+                        onClick={() => void handleDelete(modelId)}
+                        title={t.settingsDeleteModel}
+                        aria-label={`${t.settingsDeleteModel} ${modelId}`}
+                        className="rounded p-0.5 text-[var(--text-muted)] transition hover:bg-rose-500/15 hover:text-rose-500 disabled:opacity-40"
+                      >
+                        {deletingModel === modelId ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* System info box */}
             <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3 text-xs text-[var(--text-secondary)]">
