@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Code2, Copy } from "lucide-react";
+import { Check, Copy, Wand2 } from "lucide-react";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import type { FindingSeverity, ReviewFinding } from "@/lib/codeReviewerApi";
 
@@ -72,23 +72,95 @@ function stripDuplicateFixedCodeSection(md: string, fixedCode: string): string {
   return clean;
 }
 
-function severityDotClass(sev: FindingSeverity | string): string {
+function severityStyle(sev: FindingSeverity | string, isKm: boolean) {
   switch (sev) {
     case "critical":
-      return "bg-red-500";
+      return {
+        label: isKm ? "ធ្ងន់ធ្ងរខ្លាំង" : "Critical",
+        border: "border-l-rose-500",
+        badge: "border-rose-500/25 bg-rose-500/12 text-rose-600 dark:text-rose-400",
+        dot: "bg-rose-500",
+      };
     case "high":
-      return "bg-orange-400";
+      return {
+        label: isKm ? "ខ្ពស់" : "High",
+        border: "border-l-orange-500",
+        badge: "border-orange-500/25 bg-orange-500/12 text-orange-600 dark:text-orange-400",
+        dot: "bg-orange-500",
+      };
     case "medium":
-      return "bg-amber-400";
+      return {
+        label: isKm ? "មធ្យម" : "Medium",
+        border: "border-l-amber-500",
+        badge: "border-amber-500/25 bg-amber-500/12 text-amber-600 dark:text-amber-400",
+        dot: "bg-amber-500",
+      };
     case "low":
-      return "bg-sky-400";
+      return {
+        label: isKm ? "ទាប" : "Low",
+        border: "border-l-sky-500",
+        badge: "border-sky-500/25 bg-sky-500/12 text-sky-600 dark:text-sky-400",
+        dot: "bg-sky-500",
+      };
     default:
-      return "bg-[var(--text-muted)]";
+      return {
+        label: isKm ? "ព័ត៌មាន" : "Info",
+        border: "border-l-zinc-400",
+        badge: "border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-secondary)]",
+        dot: "bg-zinc-400",
+      };
   }
 }
 
+function MiniScoreRing({ score }: { score: number }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const radius = 16;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+  const strokeCls =
+    clamped >= 80
+      ? "stroke-emerald-500"
+      : clamped >= 50
+        ? "stroke-amber-500"
+        : "stroke-rose-500";
+  const textCls =
+    clamped >= 80
+      ? "text-emerald-600 dark:text-emerald-400"
+      : clamped >= 50
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-rose-600 dark:text-rose-400";
+
+  return (
+    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+      <svg className="-rotate-90 h-11 w-11" viewBox="0 0 40 40" aria-hidden="true">
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          fill="none"
+          strokeWidth="3.5"
+          className="stroke-[var(--border-subtle)]"
+        />
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          fill="none"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className={strokeCls}
+        />
+      </svg>
+      <span className={`absolute font-mono text-[11px] font-bold ${textCls}`}>{clamped}</span>
+    </div>
+  );
+}
+
 export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessageProps) {
-  const { t } = useAppSettings();
+  const { t, language } = useAppSettings();
+  const isKm = language === "km";
   const [copiedFixed, setCopiedFixed] = useState(false);
 
   const parsed = useMemo(() => {
@@ -103,12 +175,21 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
     );
   }, [parsed]);
 
+  const severityCounts = useMemo(() => {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const f of findings) {
+      if (f.severity in counts) {
+        counts[f.severity as keyof typeof counts] += 1;
+      }
+    }
+    return counts;
+  }, [findings]);
+
   const fixedCode = useMemo(() => {
     if (isStreaming) return "";
     if (typeof parsed?.patched_code === "string" && parsed.patched_code.trim()) {
       return parsed.patched_code.trim();
     }
-    // Only extract a dedicated Fixed Code card if structured JSON or an explicit Fixed Code heading exists
     const hasFixedHeading =
       /#{1,3}\s*(?:Fixed Code|Suggested Fix|Improved Code|Corrected Code|កូដដែលបានកែតម្រូវ)/i.test(
         content,
@@ -137,7 +218,7 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
     if (parsed.verdict === "request_changes") {
       return {
         label: t.verdictChangesNeeded,
-        className: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
+        className: "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400",
       };
     }
     return {
@@ -164,85 +245,129 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
 
   return (
     <div className="space-y-4">
-      {/* Structured verdict & score banner (when available) */}
+      {/* Compact Score & Verdict Summary Card */}
       {(verdictInfo || score !== null) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {verdictInfo && (
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${verdictInfo.className}`}
-            >
-              {verdictInfo.label}
-            </span>
-          )}
-          {score !== null && (
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)]">
-              {score}/100
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-3">
+          {score !== null && <MiniScoreRing score={score} />}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {verdictInfo && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${verdictInfo.className}`}
+                >
+                  {verdictInfo.label}
+                </span>
+              )}
+              {(
+                [
+                  ["critical", severityCounts.critical],
+                  ["high", severityCounts.high],
+                  ["medium", severityCounts.medium],
+                  ["low", severityCounts.low],
+                ] as const
+              ).map(([sev, count]) => {
+                if (count === 0) return null;
+                const st = severityStyle(sev, isKm);
+                return (
+                  <span
+                    key={sev}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${st.badge}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                    <span>
+                      {count} {st.label}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+            {parsed?.summary && (
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                {parsed.summary}
+              </p>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Structured findings list */}
+      {/* Structured Findings List */}
       {findings.length > 0 && (
         <div className="space-y-2">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             {t.issuesFoundLabel} ({findings.length})
           </div>
-          {findings.map((f, idx) => (
-            <div
-              key={`${f.file || "code"}-${f.line ?? "x"}-${idx}`}
-              className="flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs"
-            >
-              <span
-                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${severityDotClass(f.severity)}`}
-                title={f.severity}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[var(--text-primary)]">{f.title}</span>
-                  {(f.file || f.line) && (
-                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {f.file ? f.file : ""}
-                      {f.file && f.line ? " · " : ""}
-                      {f.line ? t.lineLabel(f.line) : ""}
+          {findings.map((f, idx) => {
+            const st = severityStyle(f.severity, isKm);
+            return (
+              <div
+                key={`${f.file || "code"}-${f.line ?? "x"}-${idx}`}
+                className={`rounded-xl border border-[var(--border-subtle)] border-l-[3px] ${st.border} bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${st.badge}`}
+                    >
+                      {st.label}
                     </span>
-                  )}
-                  {f.category && (
-                    <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                      {t.categoryLabels[f.category.toLowerCase()] || f.category}
-                    </span>
-                  )}
+                    <span className="font-semibold text-[var(--text-primary)]">{f.title}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {f.category && (
+                      <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                        {t.categoryLabels[f.category.toLowerCase()] || f.category}
+                      </span>
+                    )}
+                    {(f.file || f.line) && (
+                      <span className="rounded-md bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                        {f.file ? f.file : ""}
+                        {f.file && f.line ? " · " : ""}
+                        {f.line ? t.lineLabel(f.line) : ""}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                {f.suggestion && (
-                  <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
-                    {f.suggestion}
+                {f.description && (
+                  <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
+                    {f.description}
                   </p>
                 )}
+                {f.suggestion && (
+                  <div className="mt-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--text-primary)]">
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {isKm ? "វិធីកែតម្រូវ៖ " : "Fix: "}
+                    </span>
+                    {f.suggestion}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Clean streamed Markdown review */}
+      {/* Clean Streamed Markdown Review */}
       {cleanMarkdown && (
         <div className="chat-markdown text-[15px] text-[var(--text-primary)]">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanMarkdown}</ReactMarkdown>
         </div>
       )}
 
-      {/* Dedicated Fixed Code card at the end */}
+      {/* Dedicated Line-Numbered Fixed Code Card */}
       {fixedCode && (
         <div className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-sidebar)]">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-              <Code2 className="h-3.5 w-3.5 text-violet-500" />
+              <Wand2 className="h-3.5 w-3.5 text-emerald-500" />
               <span>{t.fixedCodeLabel}</span>
+              <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                {fixedCode.split("\n").length} {isKm ? "បន្ទាត់" : "lines"}
+              </span>
             </span>
             <button
               type="button"
               onClick={() => void handleCopyFixed()}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
             >
               {copiedFixed ? (
                 <>
@@ -257,9 +382,19 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
               )}
             </button>
           </div>
-          <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
-            <code>{fixedCode}</code>
-          </pre>
+          <div className="flex overflow-x-auto p-4 font-mono text-xs leading-6">
+            <div
+              aria-hidden="true"
+              className="mr-4 select-none text-right text-[var(--text-muted)]"
+            >
+              {fixedCode.split("\n").map((_, idx) => (
+                <div key={idx + 1}>{idx + 1}</div>
+              ))}
+            </div>
+            <pre className="flex-1 text-[var(--text-primary)]">
+              <code>{fixedCode}</code>
+            </pre>
+          </div>
         </div>
       )}
     </div>

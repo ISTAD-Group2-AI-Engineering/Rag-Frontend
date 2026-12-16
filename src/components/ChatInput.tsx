@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Code2, FileCode2, Loader2, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { DocumentScopeSelector } from "@/components/DocumentScopeSelector";
 import { ModelSelector } from "@/components/ModelSelector";
@@ -68,6 +68,7 @@ export function ChatInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const codeFileInputRef = useRef<HTMLInputElement>(null);
   const lastChatModeRef = useRef<ChatMode>("auto");
+  const [draggingOver, setDraggingOver] = useState(false);
 
   const canSend = Boolean(value.trim() || attachedCodeFiles.length > 0);
   const isCodeReviewMode = mode === "code_review";
@@ -125,14 +126,40 @@ export function ChatInput({
     }
   };
 
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDraggingOver(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+    const pdfs = files.filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    const codeFiles = files.filter((f) => !f.name.toLowerCase().endsWith(".pdf"));
+    if (pdfs.length > 0) {
+      await onUploadPdfs(
+        pdfs.map((file) => ({ file, folderName: "" })),
+        false,
+      );
+    }
+    if (codeFiles.length > 0) {
+      await onAddCodeFiles(codeFiles);
+    }
+  };
+
   return (
     <div className="shrink-0 bg-[var(--bg-main)] px-4 pt-2 pb-4">
       <div className="mx-auto max-w-3xl">
         <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDraggingOver(true);
+          }}
+          onDragLeave={() => setDraggingOver(false)}
+          onDrop={(e) => void handleDrop(e)}
           className={`rounded-2xl border bg-[var(--bg-surface)] shadow-sm transition focus-within:border-[var(--border-strong)] ${
-            isCodeReviewMode
-              ? "border-violet-500/35 focus-within:border-violet-500/60"
-              : "border-[var(--border-subtle)]"
+            draggingOver
+              ? "border-violet-500 ring-2 ring-violet-500/20"
+              : isCodeReviewMode
+                ? "border-violet-500/40 focus-within:border-violet-500/65"
+                : "border-[var(--border-subtle)]"
           }`}
         >
           {/* Attached code file chips */}

@@ -1,16 +1,22 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  ArrowUpRight,
+  BookOpen,
+  Bug,
   Check,
   Code2,
   Copy,
   FileSearch,
+  ShieldAlert,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  Zap,
 } from "lucide-react";
 import { CodeReviewMessage } from "@/components/CodeReviewMessage";
 import { SourceCitations } from "@/components/SourceCitations";
@@ -83,8 +89,8 @@ export function ChatView({
                 : t.welcomeSubtitleNoDocs}
           </p>
 
-          {!isCodeReview && (
-            <div className="mt-4 flex justify-center">
+          {!isCodeReview ? (
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
               <button
                 type="button"
                 onClick={onSwitchToCodeReview}
@@ -94,25 +100,46 @@ export function ChatView({
                 <span>{t.switchToCodeReview}</span>
               </button>
             </div>
+          ) : (
+            <div className="mt-4 flex justify-center">
+              <Link
+                href="/code-reviewer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/10 px-3.5 py-1.5 text-xs font-semibold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-400"
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>{t.openCodeReviewerStudio} Studio</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           )}
 
           {/* 4 clean Claude/ChatGPT starter prompt cards */}
           <div className="mt-7 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
-            {starterCards.map((item, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => onSelectSuggestion(item.prompt)}
-                className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]/60"
-              >
-                <div className="text-sm font-medium text-[var(--text-primary)]">
-                  {item.title}
-                </div>
-                <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {item.prompt}
-                </div>
-              </button>
-            ))}
+            {starterCards.map((item, idx) => {
+              const previewText = item.prompt.split("```")[0].trim() || item.prompt;
+              const codeIcons = [ShieldAlert, Bug, Zap, BookOpen];
+              const CodeIcon = codeIcons[idx % codeIcons.length];
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onSelectSuggestion(item.prompt)}
+                  className={`group rounded-2xl border bg-[var(--bg-surface)] p-4 transition hover:bg-[var(--bg-hover)]/60 ${
+                    isCodeReview
+                      ? "border-[var(--border-subtle)] hover:border-violet-500/40"
+                      : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+                    {isCodeReview && <CodeIcon className="h-4 w-4 shrink-0 text-violet-500" />}
+                    <span>{item.title}</span>
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {previewText}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
