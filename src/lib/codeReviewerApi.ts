@@ -89,6 +89,23 @@ export interface ReviewStreamMeta {
   sources: SourceItem[];
 }
 
+export interface GitHubFetchedFile {
+  filename: string;
+  content: string;
+  language: string;
+  line_count: number;
+  size_bytes: number;
+}
+
+export interface GitHubFetchResult {
+  repo: string;
+  branch: string;
+  subpath: string;
+  total_matched: number;
+  skipped_count: number;
+  files: GitHubFetchedFile[];
+}
+
 export interface CodeReviewRequestPayload {
   code?: string;
   filename?: string;
@@ -169,6 +186,42 @@ export const codeReviewerApi = {
 
   deleteDocument: (docId: number) =>
     requestJson<void>(`/api/documents/${docId}`, { method: "DELETE" }),
+
+  fetchGitHub: (payload: {
+    url: string;
+    branch?: string;
+    subpath?: string;
+    max_files?: number;
+  }) =>
+    requestJson<GitHubFetchResult>("/api/agent/github/fetch", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getReviewPdfUrl: (reviewId: number) => `${API_BASE}/api/agent/reviews/${reviewId}/report.pdf`,
+
+  async downloadReviewPdf(reviewId: number, fallbackFilename?: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/api/agent/reviews/${reviewId}/report.pdf`);
+    if (!res.ok) {
+      let detail = `Could not generate PDF report (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {
+        // ignore non-json
+      }
+      throw new Error(detail);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fallbackFilename || `code-review-report-${reviewId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 
   reviewUploadedFiles: (params: {
     files: File[];

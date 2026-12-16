@@ -19,8 +19,11 @@ import {
   Database,
   Download,
   FileCode2,
+  FileDown,
   FileText,
+  FolderUp,
   Gauge,
+  GitBranch,
   History,
   Info,
   Loader2,
@@ -38,16 +41,26 @@ import {
 } from "lucide-react";
 import { ModelSelector } from "@/components/ModelSelector";
 import { useAppSettings } from "@/context/AppSettingsContext";
+import { extractDropEntries, folderFromRelativePath } from "@/lib/fileDrop";
 import type { DocumentItem, ModelItem, SourceItem } from "@/lib/types";
 import {
   codeReviewerApi,
   type AgentCapabilities,
   type AgentStepEvent,
+  type CodeFilePayload,
   type CodeReviewRecord,
   type FindingSeverity,
   type ReviewFinding,
   type ReviewStrictness,
 } from "@/lib/codeReviewerApi";
+
+interface WorkspaceCodeFile {
+  id: string;
+  filename: string;
+  content: string;
+  language: string;
+  selected: boolean;
+}
 
 interface SamplePreset {
   id: string;
@@ -57,6 +70,11 @@ interface SamplePreset {
   code: string;
   noteEn: string;
   noteKm: string;
+}
+
+export interface CodeReviewerWorkspaceProps {
+  embedded?: boolean;
+  onReviewCreated?: () => void;
 }
 
 const SAMPLE_PRESETS: SamplePreset[] = [
@@ -131,6 +149,74 @@ const STRICTNESS_OPTIONS: { id: ReviewStrictness; labelEn: string; labelKm: stri
   { id: "strict", labelEn: "Strict", labelKm: "តឹងរ៉ឹង" },
 ];
 
+const SUPPORTED_CODE_EXTS = new Set([
+  "py",
+  "pyi",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "ts",
+  "tsx",
+  "java",
+  "kt",
+  "go",
+  "rs",
+  "c",
+  "h",
+  "cpp",
+  "cc",
+  "hpp",
+  "cs",
+  "php",
+  "rb",
+  "swift",
+  "scala",
+  "sql",
+  "sh",
+  "bash",
+  "ps1",
+  "yaml",
+  "yml",
+  "json",
+  "toml",
+  "xml",
+  "html",
+  "css",
+  "scss",
+  "md",
+  "dockerfile",
+  "diff",
+  "patch",
+]);
+
+const SKIP_FOLDER_SEGMENTS = new Set([
+  "node_modules",
+  ".git",
+  ".next",
+  ".nuxt",
+  "dist",
+  "build",
+  "out",
+  "__pycache__",
+  ".venv",
+  "venv",
+  ".pytest_cache",
+  ".idea",
+  ".vscode",
+  "target",
+  "vendor",
+  "coverage",
+]);
+
+const SKIP_LOCKFILES = new Set([
+  "package-lock.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "poetry.lock",
+  "cargo.lock",
+]);
+
 const EXT_LABELS: Record<string, string> = {
   py: "Python",
   ts: "TypeScript",
@@ -160,6 +246,24 @@ const EXT_LABELS: Record<string, string> = {
 function detectLanguageLabel(filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
   return EXT_LABELS[ext] || "Code";
+}
+
+function isSupportedClientCodePath(fullPath: string): boolean {
+  const clean = fullPath.replace(/\\/g, "/");
+  const segments = clean.split("/").filter(Boolean);
+  if (segments.length === 0) return false;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    if (SKIP_FOLDER_SEGMENTS.has(segments[i].toLowerCase())) return false;
+  }
+  const base = segments[segments.length - 1].toLowerCase();
+  if (SKIP_LOCKFILES.has(base) || base.endsWith(".min.js") || base.endsWith(".min.css")) {
+    return false;
+  }
+  if (base === "dockerfile" || base === "makefile" || base === "requirements.txt") {
+    return true;
+  }
+  const ext = base.includes(".") ? base.split(".").pop() || "" : "";
+  return SUPPORTED_CODE_EXTS.has(ext);
 }
 
 function stripTrailingJsonBlock(md: string): string {
@@ -311,7 +415,10 @@ function ScoreRing({ score }: { score: number }) {
 
 type OutputTab = "issues" | "review" | "fixed";
 
-export function CodeReviewerWorkspace() {
+export function CodeReviewerWorkspace({
+  embedded = false,
+  onReviewCreated,
+}: CodeReviewerWorkspaceProps) {
   const { theme, toggleTheme, language, setLanguage } = useAppSettings();
   const isKm = language === "km";
 
@@ -322,9 +429,26 @@ export function CodeReviewerWorkspace() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState<number | null>(null);
 
-  // Code editor state
-  const [filename, setFilename] = useState(SAMPLE_PRESETS[0].filename);
-  const [code, setCode] = useState(SAMPLE_PRESETS[0].code);
+  // Multi-file workspace state (supports single snippet, multi-file upload, folder upload, or GitHub repo)
+  const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceCodeFile[]>([
+    {
+      id: "sample-initial",
+      filename: SAMPLE_PRESETS[0].filename,
+      content: SAMPLE_PRESETS[0].code,
+      language: "python",
+      selected: true,
+    },
+  ]);
+  const [activeFileId, setActiveFileId] = useState<string>("sample-initial");
+  const [sourceBadge, setSourceBadge] = useState<string | null>(null);
+
+  // GitHub import panel state
+  const [githubPanelOpen, setGithubPanelOpen] = useState(false);
+  const [githubUrl, setGithubUrl] = useState("");
+  const [githubBranch, setGithubBranch] = useState("");
+  const [fetchingGithub, setFetchingGithub] = useState(false);
+
+  // Review config
   const [note, setNote] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
   const [focus, setFocus] = useState<string[]>(["bugs", "security", "performance", "guidelines"]);
@@ -343,15 +467,26 @@ export function CodeReviewerWorkspace() {
   const [severityFilter, setSeverityFilter] = useState<string>("all");
   const [compareMode, setCompareMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [exportingPdfId, setExportingPdfId] = useState<number | null>(null);
   const [indexingCode, setIndexingCode] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const fileLoadRef = useRef<HTMLInputElement | null>(null);
+  const folderLoadRef = useRef<HTMLInputElement | null>(null);
   const ragUploadRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+
+  // Ensure folder input gets webkitdirectory attribute cleanly
+  useEffect(() => {
+    if (folderLoadRef.current) {
+      folderLoadRef.current.setAttribute("webkitdirectory", "");
+      folderLoadRef.current.setAttribute("directory", "");
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -372,6 +507,36 @@ export function CodeReviewerWorkspace() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const activeFile = useMemo(
+    () => workspaceFiles.find((f) => f.id === activeFileId) ?? workspaceFiles[0],
+    [workspaceFiles, activeFileId],
+  );
+
+  const filename = activeFile?.filename ?? "snippet.py";
+  const code = activeFile?.content ?? "";
+
+  const selectedFiles = useMemo(
+    () => workspaceFiles.filter((f) => f.selected && f.content.trim().length > 0),
+    [workspaceFiles],
+  );
+
+  const updateActiveFile = (patch: Partial<WorkspaceCodeFile>) => {
+    setWorkspaceFiles((prev) => {
+      if (prev.length === 0) {
+        const created: WorkspaceCodeFile = {
+          id: "editor-1",
+          filename: patch.filename ?? "snippet.py",
+          content: patch.content ?? "",
+          language: patch.language ?? "python",
+          selected: true,
+        };
+        setActiveFileId(created.id);
+        return [created];
+      }
+      return prev.map((f) => (f.id === (activeFile?.id ?? prev[0].id) ? { ...f, ...patch } : f));
+    });
+  };
 
   const modelItems = useMemo<ModelItem[]>(() => {
     const items: ModelItem[] = [];
@@ -422,33 +587,151 @@ export function CodeReviewerWorkspace() {
     });
   };
 
-  const handleLoadLocalFile = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const text = await file.text();
-      if (text.includes("\u0000")) {
-        setError(
-          isKm
-            ? "ឯកសារនេះមិនមែនជាកូដអត្ថបទធម្មតាទេ។"
-            : "This file looks binary. Please upload a plain-text source code file.",
-        );
-        return;
+  const ingestLocalCodeFiles = async (
+    entries: { file: File; relPath: string }[],
+    originLabel: string | null,
+  ) => {
+    const loaded: WorkspaceCodeFile[] = [];
+    let skipped = 0;
+
+    for (const { file, relPath } of entries) {
+      if (loaded.length >= 25) {
+        skipped += 1;
+        continue;
       }
-      setFilename(file.name);
-      setCode(text);
-      setHighlightedLine(null);
-      setError(null);
+      if (!isSupportedClientCodePath(relPath) || file.size === 0 || file.size > 200_000) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const text = await file.text();
+        if (!text.trim() || text.includes("\u0000")) {
+          skipped += 1;
+          continue;
+        }
+        loaded.push({
+          id: `${relPath}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          filename: relPath,
+          content: text,
+          language: detectLanguageLabel(relPath).toLowerCase(),
+          selected: loaded.length < 15,
+        });
+      } catch {
+        skipped += 1;
+      }
+    }
+
+    if (loaded.length === 0) {
+      setError(
+        isKm
+          ? "រកមិនឃើញឯកសារកូដដែលគាំទ្រនៅក្នុងថត ឬឯកសារដែលបានជ្រើសរើសទេ។"
+          : "No supported plain-text source code files were found in your selection.",
+      );
+      return;
+    }
+
+    setWorkspaceFiles(loaded);
+    setActiveFileId(loaded[0].id);
+    setSourceBadge(originLabel);
+    setHighlightedLine(null);
+    setError(null);
+    setInfoBanner(
+      skipped > 0
+        ? isKm
+          ? `បានផ្ទុកឯកសារកូដ ${loaded.length} (រំលង ${skipped} ឯកសារមិនពាក់ព័ន្ធ/ធំពេក)។`
+          : `Loaded ${loaded.length} code file${loaded.length === 1 ? "" : "s"} (${skipped} non-code or oversized skipped).`
+        : isKm
+          ? `បានផ្ទុកឯកសារកូដ ${loaded.length} រួចរាល់សម្រាប់ត្រួតពិនិត្យ។`
+          : `Loaded ${loaded.length} code file${loaded.length === 1 ? "" : "s"} ready for review.`,
+    );
+  };
+
+  const handleLoadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    try {
+      const entries = Array.from(fileList).map((file) => ({ file, relPath: file.name }));
+      await ingestLocalCodeFiles(entries, entries.length > 1 ? `${entries.length} files` : null);
     } finally {
       if (fileLoadRef.current) fileLoadRef.current.value = "";
+    }
+  };
+
+  const handleLoadFolder = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    try {
+      const files = Array.from(fileList);
+      const firstFolder = folderFromRelativePath(files[0]).split("/")[0] || "Folder";
+      const entries = files.map((file) => {
+        const rel =
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        return { file, relPath: rel };
+      });
+      await ingestLocalCodeFiles(entries, `Folder: ${firstFolder}`);
+    } finally {
+      if (folderLoadRef.current) folderLoadRef.current.value = "";
     }
   };
 
   const handleEditorDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDraggingFile(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      await handleLoadLocalFile(file);
+    const { entries, includedFolder } = await extractDropEntries(e.dataTransfer);
+    if (entries.length === 0) return;
+    const mapped = entries.map((entry) => ({
+      file: entry.file,
+      relPath: entry.folderName ? `${entry.folderName}/${entry.file.name}` : entry.file.name,
+    }));
+    const badge = includedFolder
+      ? `Folder: ${entries[0]?.folderName?.split("/")[0] || "Dropped"}`
+      : mapped.length > 1
+        ? `${mapped.length} files`
+        : null;
+    await ingestLocalCodeFiles(mapped, badge);
+  };
+
+  const handleFetchGithub = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmed = githubUrl.trim();
+    if (!trimmed || fetchingGithub) return;
+
+    setFetchingGithub(true);
+    setError(null);
+    setInfoBanner(null);
+    try {
+      const result = await codeReviewerApi.fetchGitHub({
+        url: trimmed,
+        branch: githubBranch.trim() || undefined,
+        max_files: 15,
+      });
+      const loaded: WorkspaceCodeFile[] = result.files.map((f, idx) => ({
+        id: `gh-${idx}-${Date.now()}`,
+        filename: f.filename,
+        content: f.content,
+        language: f.language,
+        selected: idx < 15,
+      }));
+      setWorkspaceFiles(loaded);
+      setActiveFileId(loaded[0].id);
+      setSourceBadge(`GitHub: ${result.repo}@${result.branch}`);
+      setGithubPanelOpen(false);
+      setHighlightedLine(null);
+      setInfoBanner(
+        isKm
+          ? `បានទាញយក ${loaded.length} ឯកសារពី ${result.repo} (${result.branch})។`
+          : `Imported ${loaded.length} file${loaded.length === 1 ? "" : "s"} from ${result.repo} (${result.branch})${
+              result.skipped_count > 0 ? ` · ${result.skipped_count} more in repo` : ""
+            }.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isKm
+            ? "មិនអាចទាញយកកូដពី GitHub បានទេ។"
+            : "Could not fetch code from GitHub.",
+      );
+    } finally {
+      setFetchingGithub(false);
     }
   };
 
@@ -470,28 +753,48 @@ export function CodeReviewerWorkspace() {
       const start = el.selectionStart;
       const end = el.selectionEnd;
       const next = `${code.slice(0, start)}  ${code.slice(end)}`;
-      setCode(next);
+      updateActiveFile({ content: next });
       requestAnimationFrame(() => {
         el.selectionStart = el.selectionEnd = start + 2;
       });
     }
   };
 
-  const handleJumpToLine = (line: number | null) => {
-    if (!line || line < 1 || !textareaRef.current) return;
-    setHighlightedLine(line);
-    const lineHeight = 24; // leading-6 = 24px
-    const targetTop = Math.max(0, (line - 4) * lineHeight);
-    textareaRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
-    if (gutterRef.current) {
-      gutterRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
+  const handleJumpToLine = (line: number | null, targetFilename?: string) => {
+    if (targetFilename) {
+      const matched = workspaceFiles.find(
+        (f) => f.filename === targetFilename || f.filename.endsWith(`/${targetFilename}`),
+      );
+      if (matched && matched.id !== activeFile?.id) {
+        setActiveFileId(matched.id);
+      }
     }
-    textareaRef.current.focus();
+    if (!line || line < 1) return;
+    setHighlightedLine(line);
+    requestAnimationFrame(() => {
+      if (!textareaRef.current) return;
+      const lineHeight = 24;
+      const targetTop = Math.max(0, (line - 4) * lineHeight);
+      textareaRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
+      if (gutterRef.current) {
+        gutterRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
+      }
+      textareaRef.current.focus();
+    });
   };
 
   const handleApplyPreset = (preset: SamplePreset) => {
-    setFilename(preset.filename);
-    setCode(preset.code);
+    const nextFile: WorkspaceCodeFile = {
+      id: `preset-${preset.id}`,
+      filename: preset.filename,
+      content: preset.code,
+      language: detectLanguageLabel(preset.filename).toLowerCase(),
+      selected: true,
+    };
+    setWorkspaceFiles([nextFile]);
+    setActiveFileId(nextFile.id);
+    setSourceBadge(null);
+    setInfoBanner(null);
     setNote(isKm ? preset.noteKm : preset.noteEn);
     setHighlightedLine(null);
     setError(null);
@@ -531,8 +834,13 @@ export function CodeReviewerWorkspace() {
   };
 
   const handleReview = async () => {
-    if (!code.trim()) {
-      setError(isKm ? "សូមបញ្ចូលកូដជាមុនសិន។" : "Please paste your code first.");
+    const filesToReview = selectedFiles.slice(0, 15);
+    if (filesToReview.length === 0) {
+      setError(
+        isKm
+          ? "សូមបញ្ចូលកូដ ឬជ្រើសរើសឯកសារយ៉ាងតិច ១ ជាមុនសិន។"
+          : "Please paste code or select at least one file to review.",
+      );
       return;
     }
 
@@ -550,11 +858,22 @@ export function CodeReviewerWorkspace() {
     abortRef.current = controller;
     setStreaming(true);
 
+    const isMulti = filesToReview.length > 1;
+    const payloadFiles: CodeFilePayload[] | undefined = isMulti
+      ? filesToReview.map((f) => ({
+          filename: f.filename,
+          content: f.content,
+          language: f.language,
+        }))
+      : undefined;
+
     try {
       await codeReviewerApi.streamReview(
         {
-          code,
-          filename: filename.trim() || "code.py",
+          code: isMulti ? undefined : filesToReview[0].content,
+          filename: isMulti ? undefined : filesToReview[0].filename || "code.py",
+          files: payloadFiles,
+          title: sourceBadge ? `Review: ${sourceBadge}` : undefined,
           instructions: note.trim(),
           focus,
           strictness,
@@ -580,6 +899,7 @@ export function CodeReviewerWorkspace() {
             if (review.trace?.length) setLiveSteps(review.trace);
             setReviews((prev) => [review, ...prev.filter((r) => r.id !== review.id)]);
             setOutputTab(review.findings.length > 0 ? "issues" : "review");
+            onReviewCreated?.();
           },
           onError: (detail) => setError(detail),
         },
@@ -592,6 +912,29 @@ export function CodeReviewerWorkspace() {
     } finally {
       abortRef.current = null;
       setStreaming(false);
+    }
+  };
+
+  const handleExportPdf = async (review: CodeReviewRecord, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (exportingPdfId !== null) return;
+    setExportingPdfId(review.id);
+    setError(null);
+    try {
+      const safeTitle = (review.title || `review-${review.id}`)
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 50);
+      await codeReviewerApi.downloadReviewPdf(review.id, `code-review-${review.id}-${safeTitle}.pdf`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isKm
+            ? "មិនអាចទាញយករបាយការណ៍ PDF បានទេ។"
+            : "Could not download PDF report.",
+      );
+    } finally {
+      setExportingPdfId(null);
     }
   };
 
@@ -659,7 +1002,7 @@ export function CodeReviewerWorkspace() {
 
   const handleApplyFixed = () => {
     if (!fixedCode) return;
-    setCode(fixedCode);
+    updateActiveFile({ content: fixedCode });
     setApplied(true);
     setTimeout(() => setApplied(false), 2000);
   };
@@ -670,7 +1013,8 @@ export function CodeReviewerWorkspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename.trim() ? `fixed_${filename.trim()}` : "fixed_code.txt";
+    const base = filename.split("/").pop() || "code.txt";
+    a.download = `fixed_${base}`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -679,39 +1023,27 @@ export function CodeReviewerWorkspace() {
   const ragCodeCount = capabilities?.rag.indexed_code_files ?? 0;
 
   return (
-    <div className="flex h-screen w-full flex-col bg-[var(--bg-main)] text-[var(--text-primary)]">
-      {/* Top Studio Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-4 backdrop-blur sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{isKm ? "ជជែក RAG" : "Chat"}</span>
-          </Link>
-
-          <span className="h-4 w-px bg-[var(--border-subtle)]" />
-
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white shadow-sm">
-              <Code2 className="h-4 w-4" />
+    <div
+      className={`flex w-full flex-col bg-[var(--bg-main)] text-[var(--text-primary)] ${
+        embedded ? "min-h-0 flex-1 overflow-hidden" : "h-screen"
+      }`}
+    >
+      {/* Header: Full standalone header OR compact embedded studio sub-bar */}
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-main)] px-4 py-2 sm:px-5">
+          <div className="flex items-center gap-2">
+            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-violet-600 text-white">
+              <Code2 className="h-3.5 w-3.5" />
             </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-semibold tracking-tight">
-                  {isKm ? "ស្ទូឌីយោត្រួតពិនិត្យកូដ" : "Code Reviewer Studio"}
-                </span>
-                <span className="hidden rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600 sm:inline-block dark:text-violet-400">
-                  RAG Agent
-                </span>
-              </div>
-            </div>
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              {isKm ? "ស្ទូឌីយោត្រួតពិនិត្យកូដ" : "Code Reviewer Studio"}
+            </span>
+            <span className="hidden rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600 sm:inline-block dark:text-violet-400">
+              {isKm ? "ឯកសារ · ថត · GitHub · PDF" : "Files · Folder · GitHub · PDF"}
+            </span>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:block">
+          <div className="flex flex-wrap items-center gap-2">
             <ModelSelector
               models={modelItems}
               selectedModel={selectedModel || capabilities?.default_model || ""}
@@ -721,61 +1053,112 @@ export function CodeReviewerWorkspace() {
               align="right"
               compact
             />
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <History className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">{isKm ? "ប្រវត្តិ និង RAG" : "History & RAG"}</span>
-            {reviews.length > 0 && (
-              <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                {reviews.length}
-              </span>
-            )}
-          </button>
-
-          <div className="flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-medium">
             <button
               type="button"
-              onClick={() => setLanguage("en")}
-              className={`rounded-lg px-2 py-1 transition ${
-                language === "en"
-                  ? "bg-[var(--accent-bg)] text-[var(--accent-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage("km")}
-              className={`rounded-lg px-2 py-1 transition ${
-                language === "km"
-                  ? "bg-[var(--accent-bg)] text-[var(--accent-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              ខ្មែរ
+              <History className="h-3.5 w-3.5" />
+              <span>{isKm ? "ប្រវត្តិ និង RAG" : "History & RAG"}</span>
+              {reviews.length > 0 && (
+                <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                  {reviews.length}
+                </span>
+              )}
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
         </div>
-      </header>
+      ) : (
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/95 px-4 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{isKm ? "ជជែក RAG" : "Chat"}</span>
+            </Link>
+
+            <span className="h-4 w-px bg-[var(--border-subtle)]" />
+
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white shadow-sm">
+                <Code2 className="h-4 w-4" />
+              </span>
+              <span className="truncate text-sm font-semibold tracking-tight">
+                {isKm ? "ស្ទូឌីយោត្រួតពិនិត្យកូដ" : "Code Reviewer Studio"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:block">
+              <ModelSelector
+                models={modelItems}
+                selectedModel={selectedModel || capabilities?.default_model || ""}
+                onSelectModel={setSelectedModel}
+                ollamaReachable={ollamaReachable}
+                direction="down"
+                align="right"
+                compact
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{isKm ? "ប្រវត្តិ និង RAG" : "History & RAG"}</span>
+              {reviews.length > 0 && (
+                <span className="rounded-md bg-[var(--bg-hover)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                  {reviews.length}
+                </span>
+              )}
+            </button>
+
+            <div className="flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setLanguage("en")}
+                className={`rounded-lg px-2 py-1 transition ${
+                  language === "en"
+                    ? "bg-[var(--accent-bg)] text-[var(--accent-fg)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage("km")}
+                className={`rounded-lg px-2 py-1 transition ${
+                  language === "km"
+                    ? "bg-[var(--accent-bg)] text-[var(--accent-fg)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                ខ្មែរ
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Main Split 2-Column Workspace */}
-      <main className="mx-auto grid min-h-0 w-full max-w-[1480px] flex-1 grid-cols-1 gap-4 p-3 sm:gap-5 sm:p-5 lg:grid-cols-12">
-        {/* LEFT (6 cols): Interactive Code Editor + Review Config */}
+      <main className="mx-auto grid min-h-0 w-full max-w-[1480px] flex-1 grid-cols-1 gap-4 p-3 sm:gap-5 sm:p-4 lg:grid-cols-12">
+        {/* LEFT (6 cols): Interactive Multi-File Editor + Folder & GitHub Importer */}
         <section
           onDragOver={(e) => {
             e.preventDefault();
@@ -791,53 +1174,99 @@ export function CodeReviewerWorkspace() {
         >
           {/* Drag-drop overlay */}
           {isDraggingFile && (
-            <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--bg-surface)]/90 backdrop-blur-xs">
+            <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--bg-surface)]/92 backdrop-blur-xs">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-500">
-                <Upload className="h-6 w-6" />
+                <FolderUp className="h-6 w-6" />
               </div>
               <p className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-                {isKm ? "ទម្លាក់ឯកសារកូដនៅទីនេះ" : "Drop a source code file here"}
+                {isKm ? "ទម្លាក់ឯកសារ ឬថតកូដនៅទីនេះ" : "Drop code files or an entire folder here"}
               </p>
             </div>
           )}
 
-          {/* File Tab & Quick Sample Bar */}
+          {/* Top Bar: Active File + Upload File + Upload Folder + GitHub */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/60 px-3.5 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <FileCode2 className="h-4 w-4 shrink-0 text-violet-500" />
               <input
                 type="text"
                 value={filename}
-                onChange={(e) => setFilename(e.target.value)}
+                onChange={(e) => updateActiveFile({ filename: e.target.value })}
                 aria-label="Filename"
                 placeholder="filename.py"
-                className="w-36 rounded-md bg-transparent px-1 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-main)] sm:w-44"
+                className="w-32 rounded-md bg-transparent px-1 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-main)] sm:w-44"
               />
               <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                 {languageLabel}
               </span>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <input
                 ref={fileLoadRef}
                 type="file"
+                multiple
                 className="hidden"
-                onChange={(e) => void handleLoadLocalFile(e.target.files?.[0])}
+                onChange={(e) => void handleLoadFiles(e.target.files)}
               />
+              <input
+                ref={folderLoadRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => void handleLoadFolder(e.target.files)}
+              />
+
               <button
                 type="button"
                 onClick={() => fileLoadRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                title={isKm ? "ផ្ទុកឯកសារកូដ" : "Upload source file(s)"}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <Upload className="h-3.5 w-3.5" />
-                <span>{isKm ? "បើកឯកសារ" : "Upload"}</span>
+                <span>{isKm ? "ឯកសារ" : "File"}</span>
               </button>
-              {code.trim() && (
+
+              <button
+                type="button"
+                onClick={() => folderLoadRef.current?.click()}
+                title={isKm ? "ផ្ទុកថតកូដទាំងមូល" : "Upload a folder of source code"}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <FolderUp className="h-3.5 w-3.5" />
+                <span>{isKm ? "ថត" : "Folder"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setGithubPanelOpen((prev) => !prev)}
+                aria-expanded={githubPanelOpen}
+                title={isKm ? "នាំចូលកូដពី GitHub" : "Import code from a GitHub URL"}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                  githubPanelOpen
+                    ? "border-violet-500/40 bg-violet-500/12 text-violet-600 dark:text-violet-400"
+                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                <span>GitHub</span>
+              </button>
+
+              {(code.trim() || workspaceFiles.length > 1) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setCode("");
+                    const fresh: WorkspaceCodeFile = {
+                      id: `editor-${Date.now()}`,
+                      filename: "snippet.py",
+                      content: "",
+                      language: "python",
+                      selected: true,
+                    };
+                    setWorkspaceFiles([fresh]);
+                    setActiveFileId(fresh.id);
+                    setSourceBadge(null);
+                    setInfoBanner(null);
                     setHighlightedLine(null);
                   }}
                   className="rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -848,32 +1277,165 @@ export function CodeReviewerWorkspace() {
             </div>
           </div>
 
-          {/* Quick Sample Presets Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 py-1.5 text-[11px]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium text-[var(--text-muted)]">
-                {isKm ? "គំរូ៖" : "Samples:"}
-              </span>
-              {SAMPLE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleApplyPreset(preset)}
-                  className={`rounded-lg border px-2 py-0.5 font-medium transition ${
-                    filename === preset.filename && code === preset.code
-                      ? "border-violet-500/40 bg-violet-500/12 text-violet-600 dark:text-violet-400"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {isKm ? preset.labelKm : preset.labelEn}
-                </button>
-              ))}
+          {/* Inline GitHub Import Drawer Bar */}
+          {githubPanelOpen && (
+            <form
+              onSubmit={(e) => void handleFetchGithub(e)}
+              className="flex flex-wrap items-center gap-2 border-b border-violet-500/25 bg-violet-500/6 px-3.5 py-2.5 text-xs"
+            >
+              <GitBranch className="h-4 w-4 shrink-0 text-violet-500" />
+              <input
+                type="text"
+                value={githubUrl}
+                onChange={(e) => setGithubUrl(e.target.value)}
+                placeholder="https://github.com/owner/repo (or /tree/main/src or /blob/main/file.py)"
+                className="min-w-[200px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-violet-500"
+              />
+              <input
+                type="text"
+                value={githubBranch}
+                onChange={(e) => setGithubBranch(e.target.value)}
+                placeholder={isKm ? "សាខា (ជម្រើស)" : "branch (optional)"}
+                className="w-28 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-violet-500"
+              />
+              <button
+                type="submit"
+                disabled={!githubUrl.trim() || fetchingGithub}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+              >
+                {fetchingGithub ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{isKm ? "ទាញកូដ" : "Fetch"}</span>
+              </button>
+            </form>
+          )}
+
+          {/* Multi-File Strip (shown when Folder or GitHub loads >1 file) */}
+          {workspaceFiles.length > 1 ? (
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/60 px-3.5 py-2 text-[11px]">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {sourceBadge && (
+                    <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                      {sourceBadge}
+                    </span>
+                  )}
+                  <span className="text-[var(--text-secondary)]">
+                    {isKm
+                      ? `បានជ្រើស ${selectedFiles.length}/${workspaceFiles.length} ឯកសារ (អតិបរមា 15)`
+                      : `${selectedFiles.length}/${workspaceFiles.length} selected for review (max 15)`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWorkspaceFiles((prev) =>
+                        prev.map((f, idx) => ({ ...f, selected: idx < 15 })),
+                      )
+                    }
+                    className="rounded px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    {isKm ? "ជ្រើសទាំងអស់" : "All"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWorkspaceFiles((prev) => prev.map((f) => ({ ...f, selected: false })))
+                    }
+                    className="rounded px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    {isKm ? "មិនជ្រើស" : "None"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+                {workspaceFiles.map((wf) => {
+                  const isCurrent = wf.id === activeFile?.id;
+                  return (
+                    <div
+                      key={wf.id}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] transition ${
+                        isCurrent
+                          ? "border-violet-500/50 bg-violet-500/12 text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={wf.selected}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setWorkspaceFiles((prev) =>
+                            prev.map((item) =>
+                              item.id === wf.id ? { ...item, selected: checked } : item,
+                            ),
+                          );
+                        }}
+                        className="h-3 w-3 accent-violet-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveFileId(wf.id);
+                          setHighlightedLine(null);
+                        }}
+                        className="max-w-44 truncate text-left"
+                        title={wf.filename}
+                      >
+                        {wf.filename}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">
-              {lineCount} {isKm ? "បន្ទាត់" : lineCount === 1 ? "line" : "lines"} · {charCount}{" "}
-              {isKm ? "តួអក្សរ" : "chars"}
-            </span>
-          </div>
+          ) : (
+            /* Quick Sample Presets Strip (when single editor mode) */
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 py-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-[var(--text-muted)]">
+                  {isKm ? "គំរូ៖" : "Samples:"}
+                </span>
+                {SAMPLE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleApplyPreset(preset)}
+                    className={`rounded-lg border px-2 py-0.5 font-medium transition ${
+                      filename === preset.filename && code === preset.code
+                        ? "border-violet-500/40 bg-violet-500/12 text-violet-600 dark:text-violet-400"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {isKm ? preset.labelKm : preset.labelEn}
+                  </button>
+                ))}
+              </div>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {lineCount} {isKm ? "បន្ទាត់" : lineCount === 1 ? "line" : "lines"} · {charCount}{" "}
+                {isKm ? "តួអក្សរ" : "chars"}
+              </span>
+            </div>
+          )}
+
+          {/* Subtle info notice after Folder/GitHub load */}
+          {infoBanner && (
+            <div className="flex items-center justify-between gap-2 border-b border-emerald-500/20 bg-emerald-500/8 px-3.5 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+              <span className="truncate">{infoBanner}</span>
+              <button
+                type="button"
+                onClick={() => setInfoBanner(null)}
+                className="rounded p-0.5 opacity-70 hover:opacity-100"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
 
           {/* Code Editor with Scroll-Synced Line Numbers */}
           <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--bg-sidebar)]/40">
@@ -901,7 +1463,7 @@ export function CodeReviewerWorkspace() {
               ref={textareaRef}
               value={code}
               onChange={(e) => {
-                setCode(e.target.value);
+                updateActiveFile({ content: e.target.value });
                 if (highlightedLine !== null) setHighlightedLine(null);
               }}
               onScroll={handleEditorScroll}
@@ -909,10 +1471,10 @@ export function CodeReviewerWorkspace() {
               spellCheck={false}
               placeholder={
                 isKm
-                  ? "បិទភ្ជាប់កូដរបស់អ្នកនៅទីនេះ ឬទាញទម្លាក់ឯកសារកូដ..."
-                  : "Paste your code here, or drag & drop a source file..."
+                  ? "បិទភ្ជាប់កូដ ទាញទម្លាក់ថតកូដ ឬនាំចូលពី GitHub..."
+                  : "Paste code, drag & drop a folder, or import from GitHub..."
               }
-              className="min-h-[260px] flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="min-h-[240px] flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
             />
           </div>
 
@@ -1011,11 +1573,19 @@ export function CodeReviewerWorkspace() {
               <button
                 type="button"
                 onClick={() => void handleReview()}
-                disabled={!code.trim()}
+                disabled={selectedFiles.length === 0}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-violet-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
-                <span>{isKm ? "ត្រួតពិនិត្យកូដ" : "Review Code"}</span>
+                <span>
+                  {selectedFiles.length > 1
+                    ? isKm
+                      ? `ត្រួតពិនិត្យ ${selectedFiles.length} ឯកសារ`
+                      : `Review ${selectedFiles.length} Files`
+                    : isKm
+                      ? "ត្រួតពិនិត្យកូដ"
+                      : "Review Code"}
+                </span>
                 <kbd className="ml-1 hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-medium sm:inline">
                   Ctrl↵
                 </kbd>
@@ -1024,9 +1594,9 @@ export function CodeReviewerWorkspace() {
           </div>
         </section>
 
-        {/* RIGHT (6 cols): Interactive Review Report & Fixed Code Studio */}
+        {/* RIGHT (6 cols): Interactive Review Report + Export PDF Report */}
         <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm lg:col-span-6">
-          {/* Output Header + Segmented Tabs */}
+          {/* Output Header + Segmented Tabs + Export PDF */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/60 px-4 py-2">
             <div className="flex items-center gap-1 rounded-xl bg-[var(--bg-main)] p-0.5 text-xs">
               <button
@@ -1071,25 +1641,32 @@ export function CodeReviewerWorkspace() {
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>{isKm ? "កូដកែតម្រូវ" : "Fixed Code"}</span>
-                {fixedCode && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                )}
+                {fixedCode && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
               </button>
             </div>
 
-            {streaming ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-600 dark:text-violet-400">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>{isKm ? "កំពុងវិភាគ..." : "Analyzing..."}</span>
-              </span>
-            ) : activeReview ? (
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                {activeReview.model_used}
-                {activeReview.latency_ms > 0
-                  ? ` · ${(activeReview.latency_ms / 1000).toFixed(1)}s`
-                  : ""}
-              </span>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {streaming ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-600 dark:text-violet-400">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>{isKm ? "កំពុងវិភាគ..." : "Analyzing..."}</span>
+                </span>
+              ) : activeReview ? (
+                <button
+                  type="button"
+                  disabled={exportingPdfId === activeReview.id}
+                  onClick={() => void handleExportPdf(activeReview)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-400"
+                >
+                  {exportingPdfId === activeReview.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isKm ? "របាយការណ៍ PDF" : "PDF Report"}</span>
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {/* Scrollable Review Content */}
@@ -1108,7 +1685,7 @@ export function CodeReviewerWorkspace() {
               </div>
             )}
 
-            {/* Live Agent Steps Bar (while streaming or right after completion) */}
+            {/* Live Agent Steps Bar */}
             {liveSteps.length > 0 && streaming && (
               <div className="mb-4 flex flex-wrap gap-1.5">
                 {liveSteps.map((st, idx) => (
@@ -1134,7 +1711,7 @@ export function CodeReviewerWorkspace() {
 
             {/* Empty State */}
             {!cleanReviewMarkdown && !fixedCode && !streaming && !activeReview ? (
-              <div className="flex h-full flex-col items-center justify-center py-10 text-center">
+              <div className="flex h-full flex-col items-center justify-center py-8 text-center">
                 <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-500/30 bg-violet-500/10 text-violet-500">
                   <Sparkles className="h-6 w-6" />
                 </div>
@@ -1143,36 +1720,36 @@ export function CodeReviewerWorkspace() {
                 </h2>
                 <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
                   {isKm
-                    ? "បិទភ្ជាប់កូដខាងឆ្វេង ជ្រើសរើសចំណុចផ្តោត រួចចុច ត្រួតពិនិត្យកូដ ដើម្បីវិភាគកំហុស សុវត្ថិភាព និងទទួលបានកូដកែតម្រូវ។"
-                    : "Paste or drop a code file on the left, choose your focus areas, and run a structured AI + static + RAG review."}
+                    ? "បិទភ្ជាប់កូដ ផ្ទុកថតកូដ ឬនាំចូលពី GitHub ខាងឆ្វេង រួចចុច ត្រួតពិនិត្យកូដ។ បន្ទាប់មកអ្នកអាចទាញយករបាយការណ៍ជា PDF។"
+                    : "Paste code, upload a folder, or import a GitHub repo on the left. Get findings, fixed code, and a downloadable PDF report."}
                 </p>
 
                 <div className="mt-6 grid w-full max-w-md grid-cols-1 gap-2 text-left sm:grid-cols-3">
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
+                    <FolderUp className="h-4 w-4 text-violet-500" />
+                    <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
+                      {isKm ? "ថត និង GitHub" : "Folder & GitHub"}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {isKm ? "ពិនិត្យច្រើនឯកសារក្នុងពេលតែមួយ" : "Review folders or public repos"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
                     <ShieldAlert className="h-4 w-4 text-rose-500" />
                     <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
-                      {isKm ? "ស្កេនសុវត្ថិភាព" : "Static Scan"}
+                      {isKm ? "Static + RAG" : "Static + RAG"}
                     </div>
                     <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      {isKm ? "រក SQLi, លេខសម្ងាត់ និងកំហុស AST" : "SQLi, secrets & AST checks"}
+                      {isKm ? "ស្កេនសុវត្ថិភាព និងគោលការណ៍ PDF" : "AST checks + PDF guidelines"}
                     </p>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
-                    <Database className="h-4 w-4 text-emerald-500" />
+                    <FileDown className="h-4 w-4 text-emerald-500" />
                     <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
-                      {isKm ? "ប្រៀបធៀប RAG" : "RAG Context"}
+                      {isKm ? "របាយការណ៍ PDF" : "PDF Report"}
                     </div>
                     <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      {isKm ? "ផ្ទៀងផ្ទាត់នឹង PDF និងកូដគម្រោង" : "Checks your PDFs & codebase"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">
-                    <Wand2 className="h-4 w-4 text-violet-500" />
-                    <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
-                      {isKm ? "កូដកែតម្រូវ ១ ចុច" : "1-Click Fix"}
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      {isKm ? "អនុវត្ត ចម្លង ឬទាញយកភ្លាមៗ" : "Apply, compare, or download"}
+                      {isKm ? "នាំចេញរបាយការណ៍ពេញលេញជា PDF" : "Export full review report as PDF"}
                     </p>
                   </div>
                 </div>
@@ -1184,17 +1761,22 @@ export function CodeReviewerWorkspace() {
                   <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-4 sm:flex-row sm:items-center">
                     <ScoreRing score={activeReview.overall_score} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                            verdictPill(activeReview.verdict, isKm).className
-                          }`}
-                        >
-                          {verdictPill(activeReview.verdict, isKm).label}
-                        </span>
-                        <span className="truncate font-mono text-xs font-medium text-[var(--text-secondary)]">
-                          {activeReview.filenames[0] || filename}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              verdictPill(activeReview.verdict, isKm).className
+                            }`}
+                          >
+                            {verdictPill(activeReview.verdict, isKm).label}
+                          </span>
+                          <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                            {activeReview.model_used}
+                            {activeReview.latency_ms > 0
+                              ? ` · ${(activeReview.latency_ms / 1000).toFixed(1)}s`
+                              : ""}
+                          </span>
+                        </div>
                       </div>
 
                       {activeReview.summary && (
@@ -1242,7 +1824,6 @@ export function CodeReviewerWorkspace() {
                   <div className="space-y-4">
                     {findings.length > 0 ? (
                       <>
-                        {/* Severity Filter Bar */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           {(["all", "critical", "high", "medium", "low"] as const).map((sev) => {
                             const count =
@@ -1272,7 +1853,6 @@ export function CodeReviewerWorkspace() {
                           })}
                         </div>
 
-                        {/* Finding Cards */}
                         <div className="space-y-2.5">
                           {filteredFindings.map((f, idx) => {
                             const meta = severityMeta(f.severity, isKm);
@@ -1299,14 +1879,22 @@ export function CodeReviewerWorkspace() {
                                         {f.category}
                                       </span>
                                     )}
-                                    {f.line && (
+                                    {(f.line || f.file) && (
                                       <button
                                         type="button"
-                                        onClick={() => handleJumpToLine(f.line)}
-                                        title={isKm ? "លោតទៅបន្ទាត់នេះ" : "Jump to line in editor"}
+                                        onClick={() => handleJumpToLine(f.line, f.file)}
+                                        title={isKm ? "លោតទៅកូដនេះ" : "Jump to file & line in editor"}
                                         className="inline-flex items-center gap-0.5 rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-400"
                                       >
-                                        <span>{isKm ? `បន្ទាត់ ${f.line}` : `L${f.line}`}</span>
+                                        <span>
+                                          {workspaceFiles.length > 1 && f.file
+                                            ? `${f.file.split("/").pop()}${f.line ? `:${f.line}` : ""}`
+                                            : f.line
+                                              ? isKm
+                                                ? `បន្ទាត់ ${f.line}`
+                                                : `L${f.line}`
+                                              : f.file}
+                                        </span>
                                         <ChevronRight className="h-2.5 w-2.5" />
                                       </button>
                                     )}
@@ -1386,7 +1974,6 @@ export function CodeReviewerWorkspace() {
                       </div>
                     ) : null}
 
-                    {/* Collapsible Agent Trace */}
                     {liveSteps.length > 0 && !streaming && (
                       <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2.5 text-xs">
                         <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
@@ -1413,7 +2000,6 @@ export function CodeReviewerWorkspace() {
                       </details>
                     )}
 
-                    {/* Collapsible RAG Sources */}
                     {sources.length > 0 && (
                       <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2.5 text-xs">
                         <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
@@ -1448,7 +2034,7 @@ export function CodeReviewerWorkspace() {
                   </div>
                 )}
 
-                {/* TAB 3: FIXED CODE (WITH COMPARE + APPLY + COPY + DOWNLOAD) */}
+                {/* TAB 3: FIXED CODE */}
                 {outputTab === "fixed" && (
                   <div className="space-y-3">
                     {fixedCode ? (
@@ -1665,7 +2251,7 @@ export function CodeReviewerWorkspace() {
               )}
             </div>
 
-            {/* Saved Reviews List */}
+            {/* Saved Reviews List with PDF Download */}
             <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <span>{isKm ? "ប្រវត្តិត្រួតពិនិត្យ" : "Saved Reviews"}</span>
               <span>{reviews.length}</span>
@@ -1705,14 +2291,29 @@ export function CodeReviewerWorkspace() {
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => void handleDeleteReview(rev.id, e)}
-                        title={isKm ? "លុប" : "Delete"}
-                        className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-rose-500/12 hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={exportingPdfId === rev.id}
+                          onClick={(e) => void handleExportPdf(rev, e)}
+                          title={isKm ? "ទាញយករបាយការណ៍ PDF" : "Download PDF report"}
+                          className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-emerald-500/12 hover:text-emerald-500 disabled:opacity-40"
+                        >
+                          {exportingPdfId === rev.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FileDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => void handleDeleteReview(rev.id, e)}
+                          title={isKm ? "លុប" : "Delete"}
+                          className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-rose-500/12 hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
