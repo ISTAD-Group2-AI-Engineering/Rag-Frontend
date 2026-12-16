@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Check,
   Code2,
@@ -18,7 +17,7 @@ import {
 import { useAppSettings } from "@/context/AppSettingsContext";
 import type { Conversation, HealthResponse } from "@/lib/types";
 
-export type ActiveSection = "chat" | "documents";
+export type ActiveSection = "chat" | "documents" | "code_reviewer";
 
 interface SidebarProps {
   open: boolean;
@@ -56,7 +55,6 @@ export function Sidebar({
   onOpenSettings,
 }: SidebarProps) {
   const { t } = useAppSettings();
-  const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
 
@@ -120,8 +118,13 @@ export function Sidebar({
 
           <button
             type="button"
-            onClick={() => router.push("/code-reviewer")}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500 active:scale-[0.99]"
+            onClick={() => onChangeSection("code_reviewer")}
+            aria-current={activeSection === "code_reviewer" ? "page" : undefined}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold shadow-sm transition active:scale-[0.99] ${
+              activeSection === "code_reviewer"
+                ? "bg-violet-600 text-white ring-2 ring-violet-400/50"
+                : "bg-violet-600/90 text-white hover:bg-violet-500"
+            }`}
           >
             <Code2 className="h-4 w-4" />
             <span>{t.openCodeReviewerStudio}</span>

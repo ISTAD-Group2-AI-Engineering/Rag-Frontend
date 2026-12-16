@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -29,6 +28,7 @@ interface ChatViewProps {
   documentCount: number;
   mode: ChatMode;
   onSwitchToCodeReview: () => void;
+  onOpenCodeReviewerStudio?: () => void;
   onSelectSuggestion: (prompt: string) => void;
   onFeedback: (messageId: number, value: -1 | 0 | 1) => Promise<void>;
 }
@@ -39,6 +39,7 @@ export function ChatView({
   documentCount,
   mode,
   onSwitchToCodeReview,
+  onOpenCodeReviewerStudio,
   onSelectSuggestion,
   onFeedback,
 }: ChatViewProps) {
@@ -101,16 +102,19 @@ export function ChatView({
               </button>
             </div>
           ) : (
-            <div className="mt-4 flex justify-center">
-              <Link
-                href="/code-reviewer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/10 px-3.5 py-1.5 text-xs font-semibold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-400"
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                <span>{t.openCodeReviewerStudio} Studio</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
+            onOpenCodeReviewerStudio && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={onOpenCodeReviewerStudio}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/10 px-3.5 py-1.5 text-xs font-semibold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-400"
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>{t.openCodeReviewerStudio} Studio</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )
           )}
 
           {/* 4 clean Claude/ChatGPT starter prompt cards */}

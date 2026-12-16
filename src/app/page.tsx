@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AlertCircle, CheckCircle2, RefreshCw, WifiOff, X } from "lucide-react";
 import { ChatInput } from "@/components/ChatInput";
 import { ChatView } from "@/components/ChatView";
+import { CodeReviewerWorkspace } from "@/components/code-reviewer/CodeReviewerWorkspace";
 import { DocumentsView } from "@/components/DocumentsView";
 import { Header } from "@/components/Header";
 import { FALLBACK_MODELS } from "@/components/ModelSelector";
@@ -143,8 +144,10 @@ export default function HomePage() {
     () =>
       activeSection === "documents"
         ? t.documents
-        : conversations.find((c) => c.id === activeConversationId)?.title,
-    [activeSection, conversations, activeConversationId, t.documents],
+        : activeSection === "code_reviewer"
+          ? t.openCodeReviewerStudio
+          : conversations.find((c) => c.id === activeConversationId)?.title,
+    [activeSection, conversations, activeConversationId, t.documents, t.openCodeReviewerStudio],
   );
 
   const runningConversationIds = useMemo(
@@ -942,6 +945,11 @@ export default function HomePage() {
             onDeleteFolder={handleDeleteFolder}
             onAskWithDocs={handleAskWithDocs}
           />
+        ) : activeSection === "code_reviewer" ? (
+          <CodeReviewerWorkspace
+            embedded
+            onReviewCreated={() => void refreshSystemData(false)}
+          />
         ) : (
           <>
             <ChatView
@@ -952,6 +960,7 @@ export default function HomePage() {
               }
               mode={mode}
               onSwitchToCodeReview={() => setMode("code_review")}
+              onOpenCodeReviewerStudio={() => setActiveSection("code_reviewer")}
               onSelectSuggestion={(prompt) => void sendMessage(prompt)}
               onFeedback={handleFeedback}
             />
