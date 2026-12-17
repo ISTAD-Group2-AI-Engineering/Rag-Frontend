@@ -92,7 +92,7 @@ export function DocumentScopeSelector({
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           title={t.scopeSelectorTitle}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
+          className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
             isScoped
               ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
               : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"

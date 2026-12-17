@@ -1,7 +1,21 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Code2, FileCode2, Loader2, Paperclip, Sparkles, Square, X } from "lucide-react";
+import {
+  ArrowUp,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Code2,
+  FileCode2,
+  Loader2,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Sparkles,
+  Square,
+  X,
+} from "lucide-react";
 import { DocumentScopeSelector } from "@/components/DocumentScopeSelector";
 import { ModelSelector } from "@/components/ModelSelector";
 import { useAppSettings } from "@/context/AppSettingsContext";
@@ -67,17 +81,37 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const codeFileInputRef = useRef<HTMLInputElement>(null);
-  const lastChatModeRef = useRef<ChatMode>("auto");
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const modeMenuRef = useRef<HTMLDivElement>(null);
   const [draggingOver, setDraggingOver] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
 
   const canSend = Boolean(value.trim() || attachedCodeFiles.length > 0);
   const isCodeReviewMode = mode === "code_review";
 
   useEffect(() => {
-    if (mode !== "code_review") {
-      lastChatModeRef.current = mode;
-    }
-  }, [mode]);
+    const handleOutside = (e: MouseEvent) => {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
+        setAttachMenuOpen(false);
+      }
+      if (modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAttachMenuOpen(false);
+        setModeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, []);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -112,19 +146,20 @@ export function ChatInput({
     e.target.value = "";
   };
 
-  const modes: { id: ChatMode; label: string; title: string }[] = [
-    { id: "auto", label: t.modeAuto, title: t.modeAutoDesc },
-    { id: "rag", label: t.modeRag, title: t.modeRagDesc },
-    { id: "general", label: t.modeGeneral, title: t.modeGeneralDesc },
+  const modeOptions: {
+    id: ChatMode;
+    label: string;
+    desc: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: "auto", label: t.modeAuto, desc: t.modeAutoDesc, icon: Sparkles },
+    { id: "rag", label: t.modeRag, desc: t.modeRagDesc, icon: BookOpen },
+    { id: "general", label: t.modeGeneral, desc: t.modeGeneralDesc, icon: MessageSquare },
+    { id: "code_review", label: t.modeCodeReview, desc: t.modeCodeReviewDesc, icon: Code2 },
   ];
 
-  const handleToggleCodeReview = () => {
-    if (isCodeReviewMode) {
-      onModeChange(lastChatModeRef.current);
-    } else {
-      onModeChange("code_review");
-    }
-  };
+  const activeModeMeta = modeOptions.find((m) => m.id === mode) ?? modeOptions[0];
+  const ActiveModeIcon = activeModeMeta.icon;
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -205,9 +240,9 @@ export function ChatInput({
             }`}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-            {/* Left controls: Attach PDF + Attach Code + Mode pills + Scope */}
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+            {/* Minimal Left controls: + Attach menu · Mode dropdown · Docs scope */}
+            <div className="flex min-w-0 items-center gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -226,79 +261,140 @@ export function ChatInput({
                 onChange={handleCodeFileChange}
               />
 
-              <button
-                type="button"
-                disabled={uploadingPdf}
-                onClick={() => fileInputRef.current?.click()}
-                title={t.attachPdf}
-                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
-              >
-                {uploadingPdf ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Paperclip className="h-4 w-4" />
-                )}
-                <span className="hidden sm:inline">{t.attachPdf}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isStreaming}
-                onClick={() => codeFileInputRef.current?.click()}
-                title={t.attachCodeFile}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                  isCodeReviewMode
-                    ? "bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <FileCode2 className="h-4 w-4" />
-                <span className="hidden sm:inline">{t.attachCodeFile}</span>
-              </button>
-
-              <div className="flex flex-wrap items-center rounded-xl bg-[var(--bg-main)] p-0.5 text-xs">
-                {modes.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={item.title}
-                    onClick={() => onModeChange(item.id)}
-                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
-                      mode === item.id
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                title={t.modeCodeReviewDesc}
-                aria-pressed={isCodeReviewMode}
-                onClick={handleToggleCodeReview}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                  isCodeReviewMode
-                    ? "border-violet-600 bg-violet-600 text-white shadow-sm hover:bg-violet-500"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-primary)] hover:border-violet-500/40 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400"
-                }`}
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                <span>{t.modeCodeReview}</span>
-              </button>
-
-              {isCodeReviewMode && !value.trim() && attachedCodeFiles.length === 0 && onLoadSampleCode && (
+              {/* Single + Attach popover */}
+              <div className="relative" ref={attachMenuRef}>
                 <button
                   type="button"
-                  onClick={onLoadSampleCode}
-                  className="inline-flex items-center gap-1 rounded-xl border border-violet-500/30 bg-violet-500/8 px-2.5 py-1 text-xs font-medium text-violet-600 transition hover:bg-violet-500/15 dark:text-violet-400"
+                  disabled={uploadingPdf || isStreaming}
+                  onClick={() => {
+                    setModeMenuOpen(false);
+                    setAttachMenuOpen((prev) => !prev);
+                  }}
+                  title={`${t.attachPdf} / ${t.attachCodeFile}`}
+                  aria-label={`${t.attachPdf} / ${t.attachCodeFile}`}
+                  aria-expanded={attachMenuOpen}
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl border transition disabled:opacity-50 ${
+                    attachMenuOpen
+                      ? "border-[var(--border-strong)] bg-[var(--bg-hover)] text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  }`}
                 >
-                  <Sparkles className="h-3 w-3" />
-                  <span>{t.trySampleCode}</span>
+                  {uploadingPdf ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
                 </button>
-              )}
+
+                {attachMenuOpen && (
+                  <div className="absolute bottom-full left-0 z-50 mb-2 w-52 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl">
+                    <button
+                      type="button"
+                      disabled={uploadingPdf}
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        fileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                    >
+                      <Paperclip className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                      <span>{t.attachPdf}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isStreaming}
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        codeFileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                    >
+                      <FileCode2 className="h-3.5 w-3.5 text-violet-500" />
+                      <span>{t.attachCodeFile}</span>
+                    </button>
+
+                    {onLoadSampleCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachMenuOpen(false);
+                          onLoadSampleCode();
+                        }}
+                        className="mt-0.5 flex w-full items-center gap-2.5 rounded-xl border-t border-[var(--border-subtle)] px-2.5 py-2 text-left text-xs font-medium text-violet-600 transition hover:bg-violet-500/10 dark:text-violet-400"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{t.trySampleCode}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Single compact Mode dropdown */}
+              <div className="relative" ref={modeMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    setModeMenuOpen((prev) => !prev);
+                  }}
+                  title={activeModeMeta.desc}
+                  aria-expanded={modeMenuOpen}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+                    isCodeReviewMode
+                      ? "border-violet-500/40 bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-main)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <ActiveModeIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{activeModeMeta.label}</span>
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </button>
+
+                {modeMenuOpen && (
+                  <div className="absolute bottom-full left-0 z-50 mb-2 w-64 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl">
+                    {modeOptions.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = mode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            onModeChange(opt.id);
+                            setModeMenuOpen(false);
+                          }}
+                          className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                            active
+                              ? "bg-[var(--bg-hover)] text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <Icon
+                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                              opt.id === "code_review"
+                                ? "text-violet-500"
+                                : active
+                                  ? "text-[var(--text-primary)]"
+                                  : "text-[var(--text-muted)]"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-[var(--text-primary)]">
+                              {opt.label}
+                            </div>
+                            <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">
+                              {opt.desc}
+                            </div>
+                          </div>
+                          {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               {mode !== "general" && (
                 <DocumentScopeSelector
