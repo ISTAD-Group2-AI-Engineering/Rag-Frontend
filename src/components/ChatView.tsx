@@ -19,6 +19,11 @@ import {
 } from "lucide-react";
 import { CodeReviewMessage } from "@/components/CodeReviewMessage";
 import { SourceCitations } from "@/components/SourceCitations";
+import {
+  looksLikePlainCode,
+  MarkdownCodeBlock,
+  markdownCodeComponents,
+} from "@/components/SyntaxCodeBlock";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import type { ChatMode, Message } from "@/lib/types";
 
@@ -159,17 +164,25 @@ export function ChatView({
 
           if (isUser) {
             const hasCodeFence = msg.content.includes("```");
+            const isPlainCode = !hasCodeFence && looksLikePlainCode(msg.content);
             return (
               <div key={msg.id} className="flex justify-end">
                 <div
                   className={`max-w-[85%] rounded-2xl rounded-br-md bg-[var(--bg-user-bubble)] px-4 py-3 text-[15px] leading-relaxed text-[var(--text-primary)] sm:max-w-[78%] ${
-                    hasCodeFence ? "w-full overflow-hidden" : "whitespace-pre-wrap"
+                    hasCodeFence || isPlainCode ? "w-full overflow-hidden" : "whitespace-pre-wrap"
                   }`}
                 >
                   {hasCodeFence ? (
                     <div className="chat-markdown text-sm text-[var(--text-primary)]">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={markdownCodeComponents}
+                      >
+                        {msg.content}
+                      </ReactMarkdown>
                     </div>
+                  ) : isPlainCode ? (
+                    <MarkdownCodeBlock code={msg.content} showLineNumbers />
                   ) : (
                     msg.content
                   )}
@@ -249,7 +262,12 @@ export function ChatView({
                     />
                   ) : (
                     <div className="chat-markdown text-[15px] text-[var(--text-primary)]">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={markdownCodeComponents}
+                      >
+                        {msg.content}
+                      </ReactMarkdown>
                     </div>
                   )
                 ) : isStreaming && isLastAssistant ? (

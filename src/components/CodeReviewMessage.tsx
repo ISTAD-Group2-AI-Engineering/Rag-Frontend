@@ -4,6 +4,10 @@ import React, { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy, Wand2 } from "lucide-react";
+import {
+  markdownCodeComponents,
+  SyntaxHighlightedCode,
+} from "@/components/SyntaxCodeBlock";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import type { FindingSeverity, ReviewFinding } from "@/lib/codeReviewerApi";
 
@@ -383,14 +387,19 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
       {/* Clean Streamed Markdown Review */}
       {cleanMarkdown && (
         <div className="chat-markdown text-[15px] text-[var(--text-primary)]">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanMarkdown}</ReactMarkdown>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={markdownCodeComponents}
+          >
+            {cleanMarkdown}
+          </ReactMarkdown>
         </div>
       )}
 
       {/* Dedicated Line-Numbered Fixed Code Card */}
       {fixedCode && (
-        <div className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-sidebar)]">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+        <div className="overflow-hidden rounded-xl border border-emerald-500/30 bg-[var(--code-bg)]">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--code-header)] px-3.5 py-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
               <Wand2 className="h-3.5 w-3.5 text-emerald-500" />
               <span>{t.fixedCodeLabel}</span>
@@ -401,7 +410,7 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
             <button
               type="button"
               onClick={() => void handleCopyFixed()}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
             >
               {copiedFixed ? (
                 <>
@@ -416,18 +425,8 @@ export function CodeReviewMessage({ content, isStreaming }: CodeReviewMessagePro
               )}
             </button>
           </div>
-          <div className="flex overflow-x-auto p-4 font-mono text-xs leading-6">
-            <div
-              aria-hidden="true"
-              className="mr-4 select-none text-right text-[var(--text-muted)]"
-            >
-              {fixedCode.split("\n").map((_, idx) => (
-                <div key={idx + 1}>{idx + 1}</div>
-              ))}
-            </div>
-            <pre className="flex-1 text-[var(--text-primary)]">
-              <code>{fixedCode}</code>
-            </pre>
+          <div className="overflow-x-auto p-3.5">
+            <SyntaxHighlightedCode code={fixedCode} showLineNumbers />
           </div>
         </div>
       )}

@@ -17,6 +17,16 @@
   --text-muted: #8a8882;
   --accent-bg: #1a1918;
   --accent-fg: #ffffff;
+  --code-bg: #f6f5f0;
+  --code-header: #eeede7;
+  --tok-keyword: #7c3aed;
+  --tok-string: #059669;
+  --tok-comment: #7c7a74;
+  --tok-number: #c2410c;
+  --tok-func: #0369a1;
+  --tok-type: #0f766e;
+  --tok-decorator: #be185d;
+  --tok-operator: #64748b;
 }
 
 .dark {
@@ -32,6 +42,16 @@
   --text-muted: #767676;
   --accent-bg: #f4f4f5;
   --accent-fg: #141414;
+  --code-bg: #141417;
+  --code-header: #1c1c21;
+  --tok-keyword: #c084fc;
+  --tok-string: #6ee7b7;
+  --tok-comment: #737373;
+  --tok-number: #fbbf24;
+  --tok-func: #60a5fa;
+  --tok-type: #2dd4bf;
+  --tok-decorator: #f472b6;
+  --tok-operator: #94a3b8;
 }
 
 * {
@@ -138,11 +158,11 @@ html[lang="km"] .chat-markdown {
 }
 
 .chat-markdown pre {
-  background-color: var(--bg-sidebar);
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1rem;
-  overflow-x: auto;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  overflow: visible;
   margin: 0.75rem 0;
 }
 
@@ -151,6 +171,16 @@ html[lang="km"] .chat-markdown {
   padding: 0;
   font-size: 0.85rem;
 }
+
+/* Syntax token colors (Light & Dark aware) */
+.tok-keyword   { color: var(--tok-keyword); font-weight: 500; }
+.tok-string    { color: var(--tok-string); }
+.tok-comment   { color: var(--tok-comment); font-style: italic; }
+.tok-number    { color: var(--tok-number); }
+.tok-func      { color: var(--tok-func); }
+.tok-type      { color: var(--tok-type); }
+.tok-decorator { color: var(--tok-decorator); }
+.tok-operator  { color: var(--tok-operator); }
 
 .chat-markdown blockquote {
   border-left: 3px solid var(--border-strong);

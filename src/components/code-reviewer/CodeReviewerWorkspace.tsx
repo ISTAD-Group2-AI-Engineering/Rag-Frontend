@@ -39,6 +39,10 @@ import {
   Zap,
 } from "lucide-react";
 import { ModelSelector } from "@/components/ModelSelector";
+import {
+  markdownCodeComponents,
+  SyntaxHighlightedCode,
+} from "@/components/SyntaxCodeBlock";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import { extractDropEntries, folderFromRelativePath } from "@/lib/fileDrop";
 import type { DocumentItem, ModelItem, SourceItem } from "@/lib/types";
@@ -428,6 +432,7 @@ export function CodeReviewerWorkspace({
   const folderLoadRef = useRef<HTMLInputElement | null>(null);
   const ragUploadRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const highlightLayerRef = useRef<HTMLDivElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const samplesRef = useRef<HTMLDivElement | null>(null);
   const optionsRef = useRef<HTMLDivElement | null>(null);
@@ -698,8 +703,13 @@ export function CodeReviewerWorkspace({
   };
 
   const handleEditorScroll = () => {
-    if (gutterRef.current && textareaRef.current) {
+    if (!textareaRef.current) return;
+    if (gutterRef.current) {
       gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+    if (highlightLayerRef.current) {
+      highlightLayerRef.current.scrollTop = textareaRef.current.scrollTop;
+      highlightLayerRef.current.scrollLeft = textareaRef.current.scrollLeft;
     }
   };
 
@@ -739,6 +749,9 @@ export function CodeReviewerWorkspace({
       textareaRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
       if (gutterRef.current) {
         gutterRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
+      }
+      if (highlightLayerRef.current) {
+        highlightLayerRef.current.scrollTo({ top: targetTop, behavior: "smooth" });
       }
       textareaRef.current.focus();
     });
@@ -1342,12 +1355,12 @@ export function CodeReviewerWorkspace({
             </div>
           )}
 
-          {/* Generous Scroll-Synced Code Canvas */}
-          <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--bg-sidebar)]/35">
+          {/* Generous Scroll-Synced Syntax-Colored Code Canvas */}
+          <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--code-bg)]">
             <div
               ref={gutterRef}
               aria-hidden="true"
-              className="w-11 shrink-0 select-none overflow-hidden border-r border-[var(--border-subtle)] py-4 pr-2.5 text-right font-mono text-xs leading-6 text-[var(--text-muted)]"
+              className="w-11 shrink-0 select-none overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--code-header)]/50 py-4 pr-2.5 text-right font-mono text-xs leading-6 text-[var(--text-muted)]"
             >
               {Array.from({ length: lineCount }, (_, i) => {
                 const ln = i + 1;
@@ -1362,23 +1375,40 @@ export function CodeReviewerWorkspace({
                 );
               })}
             </div>
-            <textarea
-              ref={textareaRef}
-              value={code}
-              onChange={(e) => {
-                updateActiveFile({ content: e.target.value });
-                if (highlightedLine !== null) setHighlightedLine(null);
-              }}
-              onScroll={handleEditorScroll}
-              onKeyDown={handleEditorKeyDown}
-              spellCheck={false}
-              placeholder={
-                isKm
-                  ? "បិទភ្ជាប់កូដ ទាញទម្លាក់ថតកូដ ឬនាំចូលពី GitHub..."
-                  : "Paste code, drop a folder, or import from GitHub..."
-              }
-              className="min-h-[300px] flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-            />
+            <div className="relative min-h-[300px] flex-1 overflow-hidden">
+              <div
+                ref={highlightLayerRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-hidden p-4"
+              >
+                {code ? (
+                  <SyntaxHighlightedCode
+                    code={code}
+                    language={activeFile?.language}
+                    highlightedLine={highlightedLine}
+                    className="!text-[13px] !leading-6"
+                  />
+                ) : null}
+              </div>
+              <textarea
+                ref={textareaRef}
+                value={code}
+                wrap="off"
+                onChange={(e) => {
+                  updateActiveFile({ content: e.target.value });
+                  if (highlightedLine !== null) setHighlightedLine(null);
+                }}
+                onScroll={handleEditorScroll}
+                onKeyDown={handleEditorKeyDown}
+                spellCheck={false}
+                placeholder={
+                  isKm
+                    ? "បិទភ្ជាប់កូដ ទាញទម្លាក់ថតកូដ ឬនាំចូលពី GitHub..."
+                    : "Paste code, drop a folder, or import from GitHub..."
+                }
+                className="relative z-10 h-full min-h-[300px] w-full resize-none overflow-auto whitespace-pre bg-transparent p-4 font-mono text-[13px] leading-6 text-transparent caret-[var(--text-primary)] outline-none selection:bg-violet-500/25 placeholder:text-[var(--text-muted)]"
+              />
+            </div>
           </div>
 
           {/* Clean Single Bottom Action Bar (Options Popover + Note + Model + Review) */}
@@ -1856,18 +1886,12 @@ export function CodeReviewerWorkspace({
                               </div>
                             </div>
 
-                            <div className="flex max-h-[360px] overflow-auto p-3.5 font-mono text-xs leading-6">
-                              <div
-                                aria-hidden="true"
-                                className="mr-4 select-none text-right text-[var(--text-muted)]"
-                              >
-                                {fixedCode.split("\n").map((_, idx) => (
-                                  <div key={idx + 1}>{idx + 1}</div>
-                                ))}
-                              </div>
-                              <pre className="flex-1 text-[var(--text-primary)]">
-                                <code>{fixedCode}</code>
-                              </pre>
+                            <div className="max-h-[360px] overflow-auto bg-[var(--code-bg)] p-3.5">
+                              <SyntaxHighlightedCode
+                                code={fixedCode}
+                                language={activeFile?.language}
+                                showLineNumbers
+                              />
                             </div>
                           </div>
                         )}
@@ -1891,7 +1915,10 @@ export function CodeReviewerWorkspace({
                   <div className="space-y-4">
                     {cleanReviewMarkdown ? (
                       <div className="chat-markdown text-sm text-[var(--text-primary)]">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={markdownCodeComponents}
+                        >
                           {cleanReviewMarkdown}
                         </ReactMarkdown>
                       </div>
@@ -1933,8 +1960,8 @@ export function CodeReviewerWorkspace({
                 {outputTab === "fixed" && (
                   <div>
                     {fixedCode ? (
-                      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2">
+                      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--code-bg)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--code-header)] px-3.5 py-2">
                           <span className="text-xs font-medium text-[var(--text-primary)]">
                             {isKm ? "កូដដែលបានកែតម្រូវ" : "Fixed Code"}
                           </span>
@@ -1989,35 +2016,37 @@ export function CodeReviewerWorkspace({
                         {compareMode ? (
                           <div className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] xl:grid-cols-2 xl:divide-x xl:divide-y-0">
                             <div className="min-w-0">
-                              <div className="border-b border-[var(--border-subtle)] px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                              <div className="border-b border-[var(--border-subtle)] bg-rose-500/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
                                 {isKm ? "កូដដើម" : "Original"}
                               </div>
-                              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
-                                <code>{code}</code>
-                              </pre>
+                              <div className="overflow-x-auto p-3.5">
+                                <SyntaxHighlightedCode
+                                  code={code}
+                                  language={activeFile?.language}
+                                  showLineNumbers
+                                />
+                              </div>
                             </div>
                             <div className="min-w-0">
-                              <div className="border-b border-[var(--border-subtle)] px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                              <div className="border-b border-[var(--border-subtle)] bg-emerald-500/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                                 {isKm ? "កូដកែតម្រូវ" : "Fixed"}
                               </div>
-                              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
-                                <code>{fixedCode}</code>
-                              </pre>
+                              <div className="overflow-x-auto p-3.5">
+                                <SyntaxHighlightedCode
+                                  code={fixedCode}
+                                  language={activeFile?.language}
+                                  showLineNumbers
+                                />
+                              </div>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex overflow-x-auto p-4 font-mono text-xs leading-6">
-                            <div
-                              aria-hidden="true"
-                              className="mr-4 select-none text-right text-[var(--text-muted)]"
-                            >
-                              {fixedCode.split("\n").map((_, idx) => (
-                                <div key={idx + 1}>{idx + 1}</div>
-                              ))}
-                            </div>
-                            <pre className="flex-1 text-[var(--text-primary)]">
-                              <code>{fixedCode}</code>
-                            </pre>
+                          <div className="overflow-x-auto p-4">
+                            <SyntaxHighlightedCode
+                              code={fixedCode}
+                              language={activeFile?.language}
+                              showLineNumbers
+                            />
                           </div>
                         )}
                       </div>
