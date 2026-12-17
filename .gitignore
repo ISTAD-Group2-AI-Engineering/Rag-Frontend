@@ -22,8 +22,9 @@ next-env.d.ts
 *token*
 keycloak*
 
-# Documentation files
+# Documentation files (allow root README.md only)
 *.md
+!/README.md
 
 # Datasets, archives & model binaries
 datasets/
