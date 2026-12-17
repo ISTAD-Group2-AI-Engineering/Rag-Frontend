@@ -128,6 +128,36 @@ export interface CodeReviewRequestPayload {
   save_to_conversation?: boolean;
 }
 
+function formatApiDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail.trim();
+  if (Array.isArray(detail) && detail.length > 0) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          const msg = typeof rec.msg === "string" ? rec.msg : "";
+          const loc = Array.isArray(rec.loc)
+            ? rec.loc
+                .filter((p) => p !== "body")
+                .map(String)
+                .join(".")
+            : "";
+          if (msg) return loc ? `${loc}: ${msg}` : msg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const rec = detail as Record<string, unknown>;
+    if (typeof rec.message === "string" && rec.message.trim()) return rec.message.trim();
+    if (typeof rec.msg === "string" && rec.msg.trim()) return rec.msg.trim();
+  }
+  return fallback;
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -141,7 +171,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `Request failed (${res.status})`;
     try {
       const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
+      if (body?.detail !== undefined) detail = formatApiDetail(body.detail, detail);
     } catch {
       // ignore non-JSON body
     }
@@ -502,7 +532,7 @@ export const codeReviewerApi = {
       let detail = `Could not generate PDF report (${res.status})`;
       try {
         const body = await res.json();
-        if (body?.detail) detail = String(body.detail);
+        if (body?.detail !== undefined) detail = formatApiDetail(body.detail, detail);
       } catch {
         // ignore non-json
       }
@@ -567,7 +597,7 @@ export const codeReviewerApi = {
       let detail = `Review request failed (${res.status})`;
       try {
         const body = await res.json();
-        if (body?.detail) detail = String(body.detail);
+        if (body?.detail !== undefined) detail = formatApiDetail(body.detail, detail);
       } catch {
         // ignore non-json
       }

@@ -28,6 +28,37 @@ export class ApiError extends Error {
   }
 }
 
+function formatErrorDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail.trim();
+  if (Array.isArray(detail) && detail.length > 0) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          const msg = typeof rec.msg === "string" ? rec.msg : "";
+          const loc = Array.isArray(rec.loc)
+            ? rec.loc
+                .filter((p) => p !== "body")
+                .map(String)
+                .join(".")
+            : "";
+          if (msg) return loc ? `${loc}: ${msg}` : msg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const rec = detail as Record<string, unknown>;
+    if (typeof rec.message === "string" && rec.message.trim()) return rec.message.trim();
+    if (typeof rec.msg === "string" && rec.msg.trim()) return rec.msg.trim();
+    if (typeof rec.error === "string" && rec.error.trim()) return rec.error.trim();
+  }
+  return fallback;
+}
+
 function classifyServerError(status: number, detail: string): ApiError {
   const lower = detail.toLowerCase();
   if (status === 503 || lower.includes("connect to ollama")) {
@@ -58,7 +89,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      if (data?.detail) detail = String(data.detail);
+      if (data?.detail !== undefined) detail = formatErrorDetail(data.detail, detail);
     } catch {
       // ignore non-json errors
     }
@@ -184,37 +215,65 @@ export interface StreamChatParams {
 }
 
 export async function streamChat(params: StreamChatParams): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/chat/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: params.signal,
-      body: JSON.stringify({
-        conversation_id: params.conversation_id,
-        message: params.message,
-        model: params.model,
-        mode: params.mode,
-        language: params.language,
-        ...(params.top_k !== undefined ? { top_k: params.top_k } : {}),
-        ...(params.min_score !== undefined ? { min_score: params.min_score } : {}),
-        ...(params.doc_ids && params.doc_ids.length > 0 ? { doc_ids: params.doc_ids } : {}),
-      }),
-    });
-  } catch (err) {
-    if ((err as Error)?.name === "AbortError") throw err;
-    throw new ApiError("Cannot reach backend server.", "network");
-  }
+  const sendStreamRequest = async (modeOverride: ChatMode, messageOverride: string) => {
+    try {
+      return await fetch(`${API_BASE}/api/chat/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: params.signal,
+        body: JSON.stringify({
+          conversation_id: params.conversation_id,
+          message: messageOverride,
+          model: params.model,
+          mode: modeOverride,
+          language: params.language,
+          ...(params.top_k !== undefined ? { top_k: params.top_k } : {}),
+          ...(params.min_score !== undefined ? { min_score: params.min_score } : {}),
+          ...(params.doc_ids && params.doc_ids.length > 0 ? { doc_ids: params.doc_ids } : {}),
+        }),
+      });
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") throw err;
+      throw new ApiError("Cannot reach backend server.", "network");
+    }
+  };
+
+  let res = await sendStreamRequest(params.mode, params.message);
 
   if (!res.ok || !res.body) {
     let detail = `Chat request failed (${res.status})`;
     try {
       const data = await res.json();
-      if (data?.detail) detail = String(data.detail);
+      if (data?.detail !== undefined) detail = formatErrorDetail(data.detail, detail);
     } catch {
       // ignore
     }
-    throw classifyServerError(res.status, detail);
+
+    // Graceful fallback if an older backend deployment does not yet accept mode="code_review"
+    if (res.status === 422 && params.mode === "code_review" && detail.toLowerCase().includes("mode")) {
+      const prefix =
+        params.language === "km"
+          ? "សូមត្រួតពិនិត្យកូដខាងក្រោមនេះ ដោយបង្ហាញបញ្ហាដែលរកឃើញជាភាសាខ្មែរ និងផ្តល់កូដដែលបានកែតម្រូវពេញលេញក្នុង code block ៖\n\n"
+          : "Review the following code for bugs, syntax errors, and security issues. List the issues found clearly and always provide the complete Fixed Code in a fenced code block:\n\n";
+      const fallbackMessage = params.message.includes("```")
+        ? `${prefix}${params.message}`
+        : `${prefix}\`\`\`\n${params.message}\n\`\`\``;
+      res = await sendStreamRequest("auto", fallbackMessage);
+      if (!res.ok || !res.body) {
+        let retryDetail = `Chat request failed (${res.status})`;
+        try {
+          const retryData = await res.json();
+          if (retryData?.detail !== undefined) {
+            retryDetail = formatErrorDetail(retryData.detail, retryDetail);
+          }
+        } catch {
+          // ignore
+        }
+        throw classifyServerError(res.status, retryDetail);
+      }
+    } else {
+      throw classifyServerError(res.status, detail);
+    }
   }
 
   const reader = res.body.getReader();
