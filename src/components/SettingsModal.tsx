@@ -36,6 +36,7 @@ interface SettingsModalProps {
   onSelectModel: (modelId: string) => void;
   pullJobs: ModelPullJob[];
   onStartPullModel: (modelId: string) => Promise<void>;
+  onCancelPullModel: (modelId: string) => Promise<void>;
   onDeleteModel: (modelId: string) => Promise<void>;
   health: HealthResponse | null;
   backendError: boolean;
@@ -51,6 +52,7 @@ export function SettingsModal({
   onSelectModel,
   pullJobs,
   onStartPullModel,
+  onCancelPullModel,
   onDeleteModel,
   health,
   backendError,
@@ -76,6 +78,7 @@ export function SettingsModal({
 
   const [customModel, setCustomModel] = useState("");
   const [submittingPull, setSubmittingPull] = useState(false);
+  const [cancellingModel, setCancellingModel] = useState<string | null>(null);
   const [deletingModel, setDeletingModel] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -106,6 +109,15 @@ export function SettingsModal({
       setCustomModel("");
     } finally {
       setSubmittingPull(false);
+    }
+  };
+
+  const handleCancelPull = async (modelId: string) => {
+    setCancellingModel(modelId);
+    try {
+      await onCancelPullModel(modelId);
+    } finally {
+      setCancellingModel(null);
     }
   };
 
@@ -430,25 +442,60 @@ export function SettingsModal({
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-main)] p-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                      <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--text-primary)]">
                         {job.state === "pulling" ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-500" />
                         ) : job.state === "done" ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        ) : job.state === "cancelled" ? (
+                          <X className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                         ) : (
-                          <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
                         )}
-                        <span>{job.model}</span>
+                        <span className="truncate">{job.model}</span>
                       </span>
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        {job.state === "pulling"
-                          ? job.total > 0
-                            ? `${Math.round(job.percent)}% · ${formatMB(job.completed)} / ${formatMB(job.total)}`
-                            : job.status
-                          : job.state === "done"
-                            ? t.installed
-                            : "Error"}
-                      </span>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {job.state === "pulling"
+                            ? job.total > 0
+                              ? `${Math.round(job.percent)}% · ${formatMB(job.completed)} / ${formatMB(job.total)}`
+                              : job.status
+                            : job.state === "done"
+                              ? t.installed
+                              : job.state === "cancelled"
+                                ? t.settingsPullCancelled
+                                : "Error"}
+                        </span>
+
+                        {job.state === "pulling" && (
+                          <button
+                            type="button"
+                            disabled={cancellingModel === job.model}
+                            onClick={() => void handleCancelPull(job.model)}
+                            aria-label={`${t.settingsCancelPull} ${job.model}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-600 transition hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-400"
+                          >
+                            {cancellingModel === job.model ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <X className="h-3 w-3" />
+                            )}
+                            <span>{t.settingsCancelPull}</span>
+                          </button>
+                        )}
+
+                        {job.state === "cancelled" && health?.ollama_reachable && (
+                          <button
+                            type="button"
+                            onClick={() => void onStartPullModel(job.model)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>{t.retry}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {job.state === "pulling" && (

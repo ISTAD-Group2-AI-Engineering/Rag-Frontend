@@ -91,7 +91,7 @@ export interface ModelsResponse {
 
 export interface ModelPullJob {
   model: string;
-  state: "pulling" | "done" | "error";
+  state: "pulling" | "done" | "error" | "cancelled";
   status: string;
   completed: number;
   total: number;

@@ -302,6 +302,17 @@ export default function HomePage() {
     }
   };
 
+  const handleCancelPullModel = async (modelId: string) => {
+    try {
+      const job = await api.cancelModelPull(modelId);
+      setPullJobs((prev) => [job, ...prev.filter((j) => j.model !== job.model)]);
+      showNotice("success", t.settingsPullCancelledNotice(modelId));
+    } catch (err) {
+      const formatted = formatUserError(err, "Failed to cancel model download.");
+      showNotice("error", formatted.text, formatted.retryable);
+    }
+  };
+
   const handleDeleteModel = async (modelId: string) => {
     try {
       await api.deleteModel(modelId);
@@ -1002,6 +1013,7 @@ export default function HomePage() {
         onSelectModel={setSelectedModel}
         pullJobs={pullJobs}
         onStartPullModel={handleStartPullModel}
+        onCancelPullModel={handleCancelPullModel}
         onDeleteModel={handleDeleteModel}
         health={health}
         backendError={backendError}

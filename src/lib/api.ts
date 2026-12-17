@@ -84,6 +84,12 @@ export const api = {
 
   getModelPullStatus: () => request<ModelPullJob[]>("/api/models/pull/status"),
 
+  cancelModelPull: (model: string) =>
+    request<ModelPullJob>("/api/models/pull/cancel", {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+
   deleteModel: (model: string) =>
     request<void>(`/api/models/${encodeURIComponent(model)}`, { method: "DELETE" }),
 
