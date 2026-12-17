@@ -252,7 +252,7 @@ export function ChatView({
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                     </div>
                   )
-                ) : (
+                ) : isStreaming && isLastAssistant ? (
                   <div className="flex items-center gap-2 py-1 text-sm text-[var(--text-muted)]">
                     <span className="inline-flex gap-1">
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.2s]" />
@@ -261,6 +261,8 @@ export function ChatView({
                     </span>
                     <span>{t.thinking}</span>
                   </div>
+                ) : (
+                  <p className="py-1 text-sm italic text-[var(--text-muted)]">{t.stopped}</p>
                 )}
 
                 {/* Retrieved PDF / Codebase citations */}

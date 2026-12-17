@@ -123,7 +123,7 @@ export function ChatInput({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!isStreaming && canSend) {
+      if (canSend) {
         onSend();
       }
     }
@@ -234,8 +234,7 @@ export function ChatInput({
             placeholder={
               isCodeReviewMode ? t.composerPlaceholderCodeReview : t.composerPlaceholder
             }
-            disabled={isStreaming}
-            className={`w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-70 ${
+            className={`w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
               isCodeReviewMode && value.includes("\n") ? "font-mono text-[13px]" : ""
             }`}
           />
@@ -418,21 +417,25 @@ export function ChatInput({
                 compact
               />
 
-              {isStreaming ? (
+              {isStreaming && (
                 <button
                   type="button"
                   onClick={onStop}
                   title={t.stop}
+                  aria-label={t.stop}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent-fg)] transition hover:opacity-85"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
-              ) : (
+              )}
+
+              {(!isStreaming || canSend) && (
                 <button
                   type="button"
                   onClick={onSend}
                   disabled={!canSend}
                   title={t.send}
+                  aria-label={t.send}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent-fg)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <ArrowUp className="h-4 w-4" />

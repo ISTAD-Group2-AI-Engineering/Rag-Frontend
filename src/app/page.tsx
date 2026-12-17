@@ -604,11 +604,21 @@ export default function HomePage() {
 
   const sendMessage = async (overrideText?: string) => {
     const initialKey = activeChatKeyRef.current;
-    if (streamsRef.current[initialKey]) return;
 
     const filesToSend = overrideText !== undefined ? [] : attachedCodeFiles;
     const rawUserText = (overrideText ?? input).trim();
     if (!rawUserText && filesToSend.length === 0) return;
+
+    // If the current chat is still thinking/streaming, stop it cleanly before sending the new message
+    if (streamsRef.current[initialKey]) {
+      stopStreamForKey(initialKey);
+      setMessagesByKey((prev) => ({
+        ...prev,
+        [initialKey]: (prev[initialKey] ?? []).filter(
+          (m) => !(m.role === "assistant" && m.id < 0 && !m.content.trim()),
+        ),
+      }));
+    }
 
     const effectiveMode: ChatMode = filesToSend.length > 0 ? "code_review" : mode;
     if (effectiveMode !== mode) {
@@ -694,6 +704,7 @@ export default function HomePage() {
         doc_ids: currentSelectedDocIds.length > 0 ? currentSelectedDocIds : undefined,
         signal: controller.signal,
         onMeta: (meta) => {
+          if (controller.signal.aborted) return;
           const resolvedKey = convKey(meta.conversation_id);
           const previousKey = streamKey;
           streamKey = resolvedKey;
@@ -777,6 +788,7 @@ export default function HomePage() {
           });
         },
         onToken: (token) => {
+          if (controller.signal.aborted) return;
           const targetKey = streamKey;
           setMessagesByKey((prev) => ({
             ...prev,
@@ -786,6 +798,7 @@ export default function HomePage() {
           }));
         },
         onDone: (assistantMessage) => {
+          if (controller.signal.aborted) return;
           const targetKey = streamKey;
           setMessagesByKey((prev) => ({
             ...prev,
@@ -796,6 +809,7 @@ export default function HomePage() {
           void api.listConversations().then(setConversations).catch(() => undefined);
         },
         onError: (detail) => {
+          if (controller.signal.aborted) return;
           const targetKey = streamKey;
           const formatted = formatUserError(new Error(detail), t.errGenericChat);
           showNotice("error", formatted.text, formatted.retryable);
@@ -829,26 +843,19 @@ export default function HomePage() {
       }
     } finally {
       const finalKey = streamKey;
-      delete streamsRef.current[finalKey];
-      setRunningKeys((prev) => {
-        const next = { ...prev };
-        delete next[finalKey];
-        return next;
-      });
+      if (streamsRef.current[finalKey]?.controller === controller) {
+        delete streamsRef.current[finalKey];
+        setRunningKeys((prev) => {
+          const next = { ...prev };
+          delete next[finalKey];
+          return next;
+        });
+      }
     }
   };
 
   const handleStop = () => {
-    const key = activeChatKeyRef.current;
-    const entry = streamsRef.current[key];
-    if (!entry) return;
-    entry.controller.abort();
-    delete streamsRef.current[key];
-    setRunningKeys((prev) => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
+    stopStreamForKey(activeChatKeyRef.current);
   };
 
   return (

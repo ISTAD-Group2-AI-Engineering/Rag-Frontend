@@ -81,6 +81,7 @@ export const TRANSLATIONS = {
     rename: "Rename",
     delete: "Delete",
     thinking: "Thinking...",
+    stopped: "Stopped.",
     alreadyIndexed: "This PDF is already indexed.",
     uploadSuccess: (name: string, chunks: number) => `Indexed "${name}" (${chunks} chunks).`,
     uploadBatchSuccess: (count: number) => `Uploaded & indexed ${count} PDF files (previous files kept).`,
@@ -278,6 +279,7 @@ export const TRANSLATIONS = {
     rename: "ប្តូរឈ្មោះ",
     delete: "លុប",
     thinking: "កំពុងគិត...",
+    stopped: "បានបញ្ឈប់។",
     alreadyIndexed: "ឯកសារ PDF នេះត្រូវបានបញ្ចូលរួចហើយ។",
     uploadSuccess: (name: string, chunks: number) =>
       `បានបញ្ចូល "${name}" រួចរាល់ (${chunks} ផ្នែក)។`,
